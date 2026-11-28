@@ -37,11 +37,16 @@ class _SftpScreenState extends State<SftpScreen> {
   String _transferMessage = '';
   bool _cancelTransfer = false;
   SftpFile? _activeRemoteTransferFile;
+  String? _localPath;
+  List<FileSystemEntity> _localItems = [];
+  final Set<String> _selectedLocalFiles = {};
+  bool _localLoading = true;
 
   @override
   void initState() {
     super.initState();
     _initSftp();
+    _initLocalDirectory();
   }
 
   Future<bool> _verifyHostKey(String type, Uint8List fingerprint) async {
@@ -154,6 +159,308 @@ class _SftpScreenState extends State<SftpScreen> {
         });
       }
     }
+  }
+
+
+  Future<void> _initLocalDirectory() async {
+    final downloads = await getDownloadsDirectory();
+    final directory = downloads ?? await getApplicationDocumentsDirectory();
+    await _loadLocalDirectory(directory.path);
+  }
+
+  Future<void> _loadLocalDirectory(String path) async {
+    if (mounted) setState(() => _localLoading = true);
+    try {
+      final entities = await Directory(path).list(followLinks: false).toList();
+      entities.sort((a, b) {
+        final aDir = FileSystemEntity.typeSync(a.path, followLinks: false) == FileSystemEntityType.directory;
+        final bDir = FileSystemEntity.typeSync(b.path, followLinks: false) == FileSystemEntityType.directory;
+        if (aDir != bDir) return aDir ? -1 : 1;
+        return p.basename(a.path).toLowerCase().compareTo(p.basename(b.path).toLowerCase());
+      });
+      if (!mounted) return;
+      setState(() {
+        _localPath = path;
+        _localItems = entities;
+        _localLoading = false;
+        _selectedLocalFiles.removeWhere((selected) => !entities.any((entity) => entity.path == selected));
+      });
+    } catch (e) {
+      if (mounted) setState(() => _localLoading = false);
+    }
+  }
+
+  Future<void> _chooseLocalDirectory() async {
+    final path = await FilePicker.platform.getDirectoryPath();
+    if (path != null && mounted) await _loadLocalDirectory(path);
+  }
+
+  Future<void> _uploadLocalSelected() async {
+    if (_transferMessage.isNotEmpty || _selectedLocalFiles.isEmpty) return;
+    final files = _localItems
+        .where((entity) => _selectedLocalFiles.contains(entity.path) &&
+            FileSystemEntity.typeSync(entity.path, followLinks: false) == FileSystemEntityType.file)
+        .map((entity) => File(entity.path))
+        .toList();
+    if (files.isEmpty) return;
+    final sizes = <File, int>{};
+    for (final file in files) {
+      sizes[file] = await file.length();
+    }
+    final totalBytes = sizes.values.fold<int>(0, (sum, size) => sum + size);
+    var completedBytes = 0;
+    var uploaded = 0;
+    _cancelTransfer = false;
+    setState(() {
+      _transferProgress = totalBytes > 0 ? 0 : null;
+      _transferMessage = 'Preparing upload(s)…';
+    });
+    try {
+      for (final file in files) {
+        if (_cancelTransfer) break;
+        final name = p.basename(file.path);
+        final remotePath = _remotePath(name);
+        final remoteFile = await _sftp!.open(
+          remotePath,
+          mode: SftpFileOpenMode.create | SftpFileOpenMode.write,
+        );
+        _activeRemoteTransferFile = remoteFile;
+        var sent = 0;
+        try {
+          await remoteFile.write(_uploadChunks(
+            file,
+            baseBytes: completedBytes,
+            totalBytes: totalBytes,
+            filename: name,
+            onBytesSent: (count) => sent = count,
+          ));
+          if (!_cancelTransfer) {
+            completedBytes += sent;
+            uploaded++;
+          }
+        } finally {
+          _activeRemoteTransferFile = null;
+          try { await remoteFile.close(); } catch (_) {}
+        }
+        if (_cancelTransfer) {
+          try { await _sftp!.remove(remotePath); } catch (_) {}
+          break;
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _transferProgress = null;
+        _transferMessage = '';
+        if (!_cancelTransfer) _selectedLocalFiles.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_cancelTransfer
+            ? 'Upload cancelled after ' + uploaded.toString() + ' file(s)'
+            : 'Uploaded ' + uploaded.toString() + ' file(s)')),
+      );
+      await _loadDirectory(_currentPath);
+    } catch (e) {
+      if (mounted) setState(() {
+        _transferProgress = null;
+        _transferMessage = '';
+        _error = 'Upload error: ' + e.toString();
+      });
+    }
+  }
+
+  Widget _buildLocalPanel() {
+    final localPath = _localPath ?? '';
+    return Column(
+      children: [
+        Container(
+          color: AppTheme.surface,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            children: [
+              const Icon(Icons.phone_android, color: AppTheme.accentGreen, size: 18),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('LOCAL FILES', style: TextStyle(color: AppTheme.textPrimary, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1))),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Choose local folder',
+                onPressed: _chooseLocalDirectory,
+                icon: const Icon(Icons.folder_open, color: AppTheme.accent),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Upload selected',
+                onPressed: _selectedLocalFiles.isNotEmpty && _transferMessage.isEmpty ? _uploadLocalSelected : null,
+                icon: const Icon(Icons.upload, color: AppTheme.accentGreen),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          child: Row(
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Parent folder',
+                onPressed: localPath.isEmpty || p.dirname(localPath) == localPath
+                    ? null
+                    : () => _loadLocalDirectory(p.dirname(localPath)),
+                icon: const Icon(Icons.arrow_upward, size: 18),
+              ),
+              Expanded(
+                child: Text(localPath, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: AppTheme.textSecondary, fontSize: 10)),
+              ),
+              if (_selectedLocalFiles.isNotEmpty)
+                Text(_selectedLocalFiles.length.toString() + ' selected',
+                    style: const TextStyle(color: AppTheme.accentGreen, fontSize: 10)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _localLoading
+              ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+              : ListView.builder(
+                  itemCount: _localItems.length,
+                  itemBuilder: (context, index) {
+                    final entity = _localItems[index];
+                    final isDirectory = FileSystemEntity.typeSync(entity.path, followLinks: false) == FileSystemEntityType.directory;
+                    final name = p.basename(entity.path);
+                    final selected = _selectedLocalFiles.contains(entity.path);
+                    return ListTile(
+                      dense: true,
+                      visualDensity: VisualDensity.compact,
+                      leading: Icon(isDirectory ? Icons.folder : Icons.insert_drive_file,
+                          color: isDirectory ? AppTheme.accent : AppTheme.textSecondary, size: 19),
+                      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: AppTheme.textPrimary, fontSize: 12)),
+                      trailing: isDirectory
+                          ? const Icon(Icons.chevron_right, color: AppTheme.textSecondary, size: 18)
+                          : Checkbox(
+                              value: selected,
+                              onChanged: (value) => setState(() {
+                                if (value == true) {
+                                  _selectedLocalFiles.add(entity.path);
+                                } else {
+                                  _selectedLocalFiles.remove(entity.path);
+                                }
+                              }),
+                            ),
+                      onTap: isDirectory
+                          ? () => _loadLocalDirectory(entity.path)
+                          : () => setState(() {
+                                if (selected) {
+                                  _selectedLocalFiles.remove(entity.path);
+                                } else {
+                                  _selectedLocalFiles.add(entity.path);
+                                }
+                              }),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRemotePanel() {
+    return Column(
+      children: [
+        Container(
+          color: AppTheme.surface,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            children: const [
+              Icon(Icons.cloud, color: AppTheme.accentPurple, size: 18),
+              SizedBox(width: 8),
+              Text('REMOTE FILES', style: TextStyle(color: AppTheme.textPrimary, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 1)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => _loadDirectory(_currentPath),
+            color: AppTheme.accent,
+            child: ListView.builder(
+              itemCount: _items.length,
+              itemBuilder: (context, index) {
+                final item = _items[index];
+                final isDir = item.attr.isDirectory;
+                return ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(isDir ? Icons.folder : Icons.insert_drive_file,
+                          color: isDir ? AppTheme.accent : AppTheme.textSecondary, size: 19),
+                      if (!isDir)
+                        SizedBox(
+                          width: 28,
+                          child: Checkbox(
+                            value: _selectedForDownload.contains(item.filename),
+                            onChanged: (selected) => setState(() {
+                              if (selected == true) {
+                                _selectedForDownload.add(item.filename);
+                              } else {
+                                _selectedForDownload.remove(item.filename);
+                              }
+                            }),
+                          ),
+                        ),
+                    ],
+                  ),
+                  title: Text(item.filename, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: AppTheme.textPrimary, fontSize: 12)),
+                  subtitle: !isDir && item.attr.size != null
+                      ? Text(item.attr.size.toString() + ' bytes', style: const TextStyle(color: AppTheme.textSecondary, fontSize: 10))
+                      : null,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isDir)
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.archive, color: AppTheme.accentPurple, size: 18),
+                          tooltip: 'Zip & Download',
+                          onPressed: () => _zipAndDownloadFolder(item),
+                        )
+                      else ...[
+                        if (_isTextFile(item.filename))
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.edit, color: AppTheme.accent, size: 18),
+                            tooltip: 'Edit',
+                            onPressed: () => _openTextFile(item),
+                          ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.download, color: AppTheme.accent, size: 18),
+                          tooltip: 'Download',
+                          onPressed: () => _downloadFile(item),
+                        ),
+                      ],
+                      PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert, color: AppTheme.textSecondary, size: 18),
+                        onSelected: (action) {
+                          if (action == 'rename') _renameItem(item);
+                          if (action == 'delete') _deleteItem(item);
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'rename', child: Text('Rename')),
+                          PopupMenuItem(value: 'delete', child: Text('Delete')),
+                        ],
+                      ),
+                    ],
+                  ),
+                  onTap: () => _onItemTap(item),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _uploadFile() async {
@@ -775,91 +1082,29 @@ class _SftpScreenState extends State<SftpScreen> {
                     ]),
                   ),
                 Expanded(
-                  child: RefreshIndicator(
-                  onRefresh: () => _loadDirectory(_currentPath),
-                  color: AppTheme.accent,
-                  child: ListView.builder(
-                    itemCount: _items.length,
-                    itemBuilder: (context, index) {
-                      final item = _items[index];
-                      final isDir = item.attr.isDirectory;
-                      return ListTile(
-                        leading: Row(
-                          mainAxisSize: MainAxisSize.min,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      if (constraints.maxWidth >= 720) {
+                        return Row(
                           children: [
-                            Icon(
-                              isDir ? Icons.folder : Icons.insert_drive_file,
-                              color: isDir ? AppTheme.accent : AppTheme.textSecondary,
-                            ),
-                            if (!isDir)
-                              SizedBox(
-                                width: 28,
-                                child: Checkbox(
-                                  value: _selectedForDownload.contains(item.filename),
-                                  onChanged: (selected) => setState(() {
-                                    if (selected == true) {
-                                      _selectedForDownload.add(item.filename);
-                                    } else {
-                                      _selectedForDownload.remove(item.filename);
-                                    }
-                                  }),
-                                ),
-                              ),
+                            Expanded(child: _buildLocalPanel()),
+                            const VerticalDivider(width: 1, color: AppTheme.border),
+                            Expanded(child: _buildRemotePanel()),
                           ],
-                        ),
-                        title: Text(
-                          item.filename,
-                          style: const TextStyle(color: AppTheme.textPrimary),
-                        ),
-                        subtitle: !isDir && item.attr.size != null
-                            ? Text(
-                                '${item.attr.size} bytes',
-                                style: const TextStyle(color: AppTheme.textSecondary),
-                              )
-                            : null,
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (isDir)
-                              IconButton(
-                                icon: const Icon(Icons.archive, color: AppTheme.accentPurple),
-                                tooltip: 'Zip & Download',
-                                onPressed: () => _zipAndDownloadFolder(item),
-                              )
-                            else ...[
-                              if (_isTextFile(item.filename))
-                                IconButton(
-                                  icon: const Icon(Icons.edit, color: AppTheme.accent),
-                                  tooltip: 'Edit',
-                                  onPressed: () => _openTextFile(item),
-                                ),
-                              IconButton(
-                                icon: const Icon(Icons.download, color: AppTheme.accent),
-                                tooltip: 'Download',
-                                onPressed: () => _downloadFile(item),
-                              ),
-                            ],
-                            PopupMenuButton<String>(
-                              icon: const Icon(Icons.more_vert, color: AppTheme.textSecondary),
-                              onSelected: (action) {
-                                if (action == 'rename') _renameItem(item);
-                                if (action == 'delete') _deleteItem(item);
-                              },
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(value: 'rename', child: Text('Rename')),
-                                PopupMenuItem(value: 'delete', child: Text('Delete')),
-                              ],
-                            ),
-                          ],
-                        ),
-                        onTap: () => _onItemTap(item),
+                        );
+                      }
+                      return Column(
+                        children: [
+                          Expanded(child: _buildLocalPanel()),
+                          const Divider(height: 1, color: AppTheme.border),
+                          Expanded(child: _buildRemotePanel()),
+                        ],
                       );
                     },
                   ),
                 ),
-                ),
               ],
-            ),
+            )
     );
   }
 }
