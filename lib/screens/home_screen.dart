@@ -274,7 +274,7 @@ class _HomeScreenState extends State<HomeScreen> {
             !identityFile.startsWith('/') &&
             !RegExp(r'^[A-Za-z]:[\\/]').hasMatch(identityFile)) {
           if (identityFile.startsWith('~/')) {
-            final home = Platform.environment['HOME'];
+            final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
             if (home != null) {
               identityFile = home + Platform.pathSeparator +
                   identityFile.substring(2);
