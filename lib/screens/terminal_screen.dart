@@ -344,7 +344,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   void _jumpToSearchMatch(int index) {
     if (_searchLines.isEmpty || !_terminalScrollController.hasClients) return;
-    final line = _searchLines[index.clamp(0, _searchLines.length - 1)];
+    final line = _searchLines[index.clamp(0, _searchLines.length - 1).toInt()];
     final fraction = terminal.buffer.lines.length <= 1
         ? 1.0
         : line / (terminal.buffer.lines.length - 1);
@@ -555,9 +555,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   Container(
                     width: 6,
                     height: 6,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: _connected ? AppTheme.accentGreen : (_loading ? AppTheme.warning : AppTheme.danger),
+                      color: _connected ? AppTheme.accentGreen : (_loading ? AppTheme.accent : AppTheme.danger),
                     ),
                   ),
                   const SizedBox(width: 5),
