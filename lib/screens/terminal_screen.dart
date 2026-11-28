@@ -323,9 +323,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
-  Future<bool> _verifyHostKey(String type, Uint8List fingerprint) =>
-      _verifyHostKeyFor(widget.host, type, fingerprint);
-
   Future<bool> _verifyHostKeyFor(
     SshHost host,
     String type,
