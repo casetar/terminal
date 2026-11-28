@@ -20,7 +20,7 @@ dependencies:
   
   # Secure Storage (SSH keys, passwords)
   flutter_secure_storage: ^9.0.0
-  local_auth: ^3.0.1
+  local_auth: ^2.3.0
   
   # Local database (hosts, profiles)
   sqflite: ^2.3.0
