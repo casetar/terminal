@@ -1,10 +1,12 @@
 import 'package:dartssh2/dartssh2.dart';
+import 'package:dart_mosh/dart_mosh.dart';
 import 'package:xterm/xterm.dart';
 import 'database_service.dart';
 
 class SshSession {
   final SSHClient client;
-  final SSHSession session;
+  final SSHSession? session;
+  final MoshSession? moshSession;
   final Terminal terminal;
   final TerminalController terminalController;
   final SshHost host;
@@ -13,7 +15,8 @@ class SshSession {
 
   SshSession({
     required this.client,
-    required this.session,
+    this.session,
+    this.moshSession,
     required this.terminal,
     required this.terminalController,
     required this.host,
@@ -35,7 +38,10 @@ class SshSessionManager {
     final session = _sessions.remove(hostId);
     if (session != null) {
       try {
-        session.session.close();
+        session.session?.close();
+      } catch (_) {}
+      try {
+        session.moshSession?.close();
       } catch (_) {}
       try {
         session.client.close();
