@@ -473,7 +473,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         throw StateError('ProxyJump cycle detected at "${host.label}".');
       }
     }
-    if (nextVisited.length > 4) {
+    if (nextVisited.length > 5) {
       throw StateError('ProxyJump chains are limited to four jump hosts.');
     }
 
