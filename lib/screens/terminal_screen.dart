@@ -14,6 +14,7 @@ import '../services/localization_service.dart';
 import '../services/simple_storage_service.dart';
 import '../services/ssh_session_manager.dart';
 import 'sftp_screen.dart';
+import 'ssh_tunnels_screen.dart';
 
 class TerminalScreen extends StatefulWidget {
   final SshHost host;
@@ -699,6 +700,18 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 MaterialPageRoute(builder: (_) => SftpScreen(host: widget.host)),
               );
             },
+          ),
+          IconButton(
+            icon: const Icon(Icons.swap_horiz, color: AppTheme.accent),
+            tooltip: 'SSH port forwarding',
+            onPressed: _connected && _client != null
+                ? () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SshTunnelsScreen(client: _client!),
+                      ),
+                    )
+                : null,
           ),
           IconButton(
             icon: const Icon(Icons.power_settings_new, color: AppTheme.danger),
