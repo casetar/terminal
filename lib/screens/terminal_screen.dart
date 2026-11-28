@@ -73,11 +73,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
   String get _fontSizePreferenceKey =>
       'terminal_font_size_${widget.host.id ?? widget.host.host}';
 
+  String get _tmuxPreferenceKey =>
+      'terminal_tmux_${widget.host.id ?? widget.host.host}';
+
   Future<void> _loadTerminalPreferences() async {
     final saved = await SimpleStorageService.read(_fontSizePreferenceKey);
     final savedTheme = await SimpleStorageService.read(
       'terminal_theme_${widget.host.id ?? widget.host.host}',
     );
+    final savedTmux = await SimpleStorageService.read(_tmuxPreferenceKey);
     final value = double.tryParse(saved ?? '');
     if (mounted) {
       setState(() {
@@ -447,6 +451,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
         terminal.write('\x1b[31m$text\x1b[0m');
       });
 
+      final attachTmux =
+          await SimpleStorageService.read(_tmuxPreferenceKey) == 'true';
+      if (attachTmux && !client.isClosed) {
+        session.write(utf8.encode(
+          'if command -v tmux >/dev/null 2>&1; then tmux attach -t savun || tmux new -s savun; fi\r',
+        ));
+      }
+
       client.done.then((_) {
         if (widget.host.id != null) {
           final currentSession = SshSessionManager.getSession(widget.host.id!);
@@ -596,6 +608,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   setState(() => _terminalTheme = value);
                   setSheetState(() {});
                   _saveTerminalTheme(value);
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Attach to tmux when connecting', style: TextStyle(color: AppTheme.textPrimary)),
+                subtitle: const Text('Only if tmux is already installed. Never installs packages.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
+                value: savedTmux == 'true',
+                onChanged: (value) async {
+                  await SimpleStorageService.write(_tmuxPreferenceKey, value.toString());
+                  setSheetState(() {});
                 },
               ),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Fullscreen', style: TextStyle(color: AppTheme.textPrimary)), value: _fullscreen, onChanged: (value) { setState(() => _fullscreen = value); setSheetState(() {}); SystemChrome.setEnabledSystemUIMode(value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge); }),
