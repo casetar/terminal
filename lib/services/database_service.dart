@@ -9,6 +9,8 @@ class SshHost {
   final String username;
   final String authType; // 'password' | 'key'
   final String? keyId;   // reference to key in secure storage
+  final String? proxyJump;
+  final String? identityFile;
 
   SshHost({
     this.id,
@@ -18,6 +20,8 @@ class SshHost {
     required this.username,
     required this.authType,
     this.keyId,
+    this.proxyJump,
+    this.identityFile,
   });
 
   Map<String, dynamic> toMap() => {
@@ -28,6 +32,8 @@ class SshHost {
         'username': username,
         'auth_type': authType,
         'key_id': keyId,
+        'proxy_jump': proxyJump,
+        'identity_file': identityFile,
       };
 
   factory SshHost.fromMap(Map<String, dynamic> m) => SshHost(
@@ -38,6 +44,8 @@ class SshHost {
         username: m['username'],
         authType: m['auth_type'],
         keyId: m['key_id'],
+        proxyJump: m['proxy_jump'],
+        identityFile: m['identity_file'],
       );
 }
 
@@ -54,7 +62,20 @@ class DatabaseService {
     final path = join(await getDatabasesPath(), 'vpngate.db');
     return openDatabase(
       path,
-      version: 1,
+      version: 2,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('ALTER TABLE hosts ADD COLUMN proxy_jump TEXT');
+          await db.execute('ALTER TABLE hosts ADD COLUMN identity_file TEXT');
+          // Remove the legacy sample connection that referenced a private key
+          // which is no longer shipped with the application.
+          await db.delete(
+            'hosts',
+            where: 'host = ? AND key_id = ?',
+            whereArgs: ['0i2.ru', 'default_rsa_savun'],
+          );
+        }
+      },
       onCreate: (db, v) async {
         await db.execute('''
           CREATE TABLE hosts (
@@ -64,17 +85,11 @@ class DatabaseService {
             port INTEGER NOT NULL DEFAULT 22,
             username TEXT NOT NULL,
             auth_type TEXT NOT NULL DEFAULT 'password',
-            key_id TEXT
+            key_id TEXT,
+            proxy_jump TEXT,
+            identity_file TEXT
           )
         ''');
-        await db.insert('hosts', {
-          'label': '0i2.ru (Наш сервер)',
-          'host': '0i2.ru',
-          'port': 22,
-          'username': 'root',
-          'auth_type': 'key',
-          'key_id': 'default_rsa_savun',
-        });
       },
     );
   }

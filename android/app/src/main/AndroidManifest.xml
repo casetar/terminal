@@ -2,6 +2,7 @@
 
     <!-- Network for SSH connections -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- Background persistence -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -39,6 +40,10 @@
             android:value="2" />
     </application>
     <queries>
+        <!-- Required on Android 11+ to discover installed speech recognition services. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />

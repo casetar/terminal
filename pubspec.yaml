@@ -4,14 +4,15 @@ publish_to: 'none'
 version: 1.0.0+71
 
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: '>=3.9.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
   
   # SSH Terminal
-  dartssh2: ^2.9.0
+  dartssh2: ^3.0.0
+  dart_mosh: ^0.0.4
   xterm: ^4.0.0
   
   # Voice Input
@@ -19,6 +20,7 @@ dependencies:
   
   # Secure Storage (SSH keys, passwords)
   flutter_secure_storage: ^9.0.0
+  local_auth: ^2.3.0
   
   # Local database (hosts, profiles)
   sqflite: ^2.3.0

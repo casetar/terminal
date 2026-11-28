@@ -55,6 +55,13 @@ class KeyStorageService {
     await _write('pwd_$hostId', password);
   }
 
+  /// Store non-secret security preferences in the platform secure store
+  /// where available (Android/iOS), with the existing desktop fallback.
+  static Future<String?> readSetting(String key) => _read('setting_$key');
+
+  static Future<void> writeSetting(String key, String value) =>
+      _write('setting_$key', value);
+
   static Future<String?> getPassword(String hostId) async {
     return _read('pwd_$hostId');
   }
@@ -92,42 +99,5 @@ class KeyStorageService {
     await _write('key_ids', ids.join(','));
   }
 
-  static Future<void> seedDefaultKey() async {
-    const defaultId = 'default_rsa_savun';
-    final existingIdsStr = await _read('key_ids') ?? '';
-    final existingIds = existingIdsStr.isEmpty ? <String>[] : existingIdsStr.split(',');
 
-    if (!existingIds.contains(defaultId)) {
-      await _write('key_${defaultId}_label', 'rsa_savun');
-      await _write('key_${defaultId}_pem', '''-----BEGIN RSA PRIVATE KEY-----
-MIIEowIBAAKCAQEA4fF+tVvR6JvzUYIgn3j7Ppu2Fdhp+4SKa+JcGmsuPwsjMgjA
-bMPRaK7sau4/DWzwI6onjlFI32oLL+xQ5bis3m8belmuWX4X/OphIww+RH+TAxXz
-3pUPpOwZR177K0qNh8+Tb5F32W8gHyaENb0sD/JSUgrHZDy+4dsKWVbmcP1/IcNj
-2JIQRNLq8yeypcoOs1xYjbPcJ4xu0yi3FXGPZqCqsbc+MVfhLpYLGAA0G8rk1hX5
-6Kzsn1rkoepHkUHahnD5SiVYgsRlYBrIP88Prc0oMIBVDMpxjUBCHt29PPekdpE9
-cGj5QHBFbOvq2BGbVwtUkjZLlJjYPZa1LZOrKQIDAQABAoIBAQDJhVCDR3soYfga
-adrZAdntVIqKX3Tfva6MXN/TPGeKGU/x73ZZTCo5mVMKaKbaPaDN3pTbTcqWYgnK
-W5cn3Zhp6GV0sgpcjaetkArFbMUY6URhSzIxA3hpm59MVf3l9d/YEx8oMnHYAFKB
-FiRznd9v9azQugZvc/K4lVpcprJwcSva0ClWPk4YNv6byoR9AbMBi0JsoQUNPRUM
-wpbLlJ425daVlKpuaP3Q+11QI+s0dr8znDjRXg2G0wmEZ2i0G8NeXjTUlrQ5pKov
-AlOS6W303Owi9ZNk+5KDb6qdnf/m4nuGPTwt4CzYS0OxUHnyEdpmMPFpb4iuLHwp
-BhP5XXuRAoGBAPUvFhkKxyAiYaHzmKcxDU/IM+eoptGgMY6dCpDxSMfMsNqTuvaV
-1Um8G16PHkVG8mwlVjnmjhuzGW4zwnwdyaeNZs2aQDZYnywqcjxqoVsw3F+cq7fP
-QAzS7GPfQoD/7KLgZO0N0Ps9l6huL/KaUImrJ8KqzblJzcyF80d17SMlAoGBAOvp
-Ht8rXBtRwloh1TaY1mAEKO1hbwOOJ+jIbr59IzbRlEXpvYLsnAXaMP/PcghxCzS/
-knM5CD6Caohrcd7fTBuTlGcWnI5F8XCjmw32XNa2lu+wDKmh1nFc5+XhfsCo/4Vo
-taxtEXGbtxQtuNvqggOZgZ4qRZmV4EWssDnKguq1AoGAfqv0C74QwJ5iuKxEyuRB
-z11My7vLa/QKhnbGFbpC8s7i9Bps9qbUigLAVSs15W7RImRr1wAxnUf7tH7TVRKC
-s6kPWtv9ntZMbiID4QjqElX9FPy5jv5pRfbXIIYhMsqGNGQgYITJ2nOo3eEHrpxh
-Ta76nM1n+fmSdL8jwGDBwm0CgYA+3jQ88vgry6EIlgWU9CwFEHa7tAB6qRKXpXpl
-x0FwJW/nJcA8OMPnh1sRgP35o+6Bkx/7FtLMncK4MjH5W/aTTsP4qPz1qUwLYX47
-vVDGY4hbvcXSGu/j7Adcqrg1rZPSwLHRjotchEvI09p0uM0HGoyBUvCTWm6XAss/
-y2kSFQKBgH4EqvObL+NkZva7Ww8RljGR5uaJ9UJoqOb4rUGqVDJP4126ki6ODnvH
-S2dgVo2HZJ6AQzZZcBKHqc9ilbIPYfrU+vtN4pPPzM0diGCza8pO9U7y9ERFYarC
-IHA4WCVsozUbpP+sLX74dQ8wrVHrEWcoatATUmrsVjBl7g623Ufp
------END RSA PRIVATE KEY-----''');
-      existingIds.add(defaultId);
-      await _write('key_ids', existingIds.join(','));
-    }
-  }
 }

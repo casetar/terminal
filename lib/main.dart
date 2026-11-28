@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'screens/home_screen.dart';
 import 'theme/app_theme.dart';
 import 'services/localization_service.dart';
-import 'services/key_storage_service.dart';
+import 'widgets/app_lock_gate.dart';
 
 // flutter_background is Android-only — import conditionally
 import 'background_init_stub.dart'
@@ -16,10 +16,6 @@ void main() async {
   // access may block or throw; we skip gracefully to avoid black screen.
   try {
     await LocalizationService.init().timeout(const Duration(seconds: 3));
-  } catch (_) {}
-
-  try {
-    await KeyStorageService.seedDefaultKey().timeout(const Duration(seconds: 3));
   } catch (_) {}
 
   // Enable background execution on Android only
@@ -42,6 +38,9 @@ class TerminalApp extends StatelessWidget {
           title: LocalizationService.translate('app_title'),
           debugShowCheckedModeBanner: false,
           theme: AppTheme.dark,
+          builder: (context, child) => AppLockGate(
+            child: child ?? const SizedBox.shrink(),
+          ),
           home: const HomeScreen(),
         );
       },

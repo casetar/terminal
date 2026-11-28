@@ -1,8 +1,18 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:local_auth/local_auth.dart';
 import '../theme/app_theme.dart';
 import '../services/database_service.dart';
 import '../services/localization_service.dart';
 import '../services/ssh_session_manager.dart';
+import '../services/key_storage_service.dart';
+import '../services/ssh_config_parser.dart';
+import '../widgets/app_lock_gate.dart';
 import 'terminal_screen.dart';
 import 'keys_screen.dart';
 import 'add_host_screen.dart';
@@ -31,6 +41,282 @@ class _HomeScreenState extends State<HomeScreen> {
       _loading = false;
     });
   }
+
+  Future<void> _toggleAppLock() async {
+    final auth = LocalAuthentication();
+    try {
+      final supported = await auth.isDeviceSupported();
+      if (!supported) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Device authentication is not available on this device.')),
+          );
+        }
+        return;
+      }
+      final authenticated = await auth.authenticate(
+        localizedReason: AppLockGate.isEnabled
+            ? 'Confirm to disable the app lock'
+            : 'Confirm to enable the app lock',
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: true,
+        ),
+      );
+      if (!authenticated || !mounted) return;
+      await AppLockGate.setEnabled(!AppLockGate.isEnabled);
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLockGate.isEnabled
+              ? 'App lock enabled. SSH screens will be locked in the background.'
+              : 'App lock disabled.'),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update app lock: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _exportHosts() async {
+    try {
+      final hosts = await DatabaseService.getHosts();
+      final payload = hosts.map((host) => {
+        'label': host.label,
+        'host': host.host,
+        'port': host.port,
+        'username': host.username,
+        'authType': host.authType,
+        'keyId': host.keyId,
+        'proxyJump': host.proxyJump,
+        'identityFile': host.identityFile,
+      }).toList();
+      final bytes = Uint8List.fromList(utf8.encode(
+        const JsonEncoder.withIndent('  ').convert({
+          'format': 'terminal-ssh-hosts',
+          'version': 1,
+          'hosts': payload,
+        }),
+      ));
+      try {
+        final savedPath = await FilePicker.platform.saveFile(
+          dialogTitle: 'Export SSH hosts',
+          fileName: 'ssh-hosts.json',
+          bytes: bytes,
+          type: FileType.custom,
+          allowedExtensions: ['json'],
+        );
+        if (savedPath == null) return;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Host profiles exported to $savedPath')),
+          );
+        }
+      } catch (pickerError) {
+        // Some desktop file-picker backends cannot write supplied bytes.
+        // Keep export available by writing a copy to the app documents folder.
+        final directory = await getApplicationDocumentsDirectory();
+        final fallback = File('${directory.path}/ssh-hosts.json');
+        await fallback.writeAsBytes(bytes, flush: true);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('File picker unavailable ($pickerError). Export saved to ${fallback.path}')),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Export failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _importHosts() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      final raw = file.bytes != null
+          ? utf8.decode(file.bytes!)
+          : await File(file.path!).readAsString();
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map ||
+          decoded['format'] != 'terminal-ssh-hosts' ||
+          decoded['version'] != 1 ||
+          decoded['hosts'] is! List) {
+        throw const FormatException('Unsupported SSH host export format');
+      }
+
+      final existing = await DatabaseService.getHosts();
+      final existingKeys = existing
+          .map((host) => '${host.host.toLowerCase()}:${host.port}:${host.username.toLowerCase()}')
+          .toSet();
+      var imported = 0;
+      var skipped = 0;
+      var missingKeys = 0;
+      for (final entry in decoded['hosts'] as List) {
+        if (entry is! Map) {
+          skipped++;
+          continue;
+        }
+        final label = entry['label'];
+        final hostName = entry['host'];
+        final username = entry['username'];
+        final portValue = entry['port'];
+        final port = portValue is int ? portValue : int.tryParse('$portValue');
+        if (label is! String || label.trim().isEmpty ||
+            hostName is! String || hostName.trim().isEmpty ||
+            username is! String || username.trim().isEmpty ||
+            port == null || port < 1 || port > 65535) {
+          skipped++;
+          continue;
+        }
+        final key = '${hostName.toLowerCase()}:$port:${username.toLowerCase()}';
+        if (existingKeys.contains(key)) {
+          skipped++;
+          continue;
+        }
+        var authType = entry['authType'] == 'key' ? 'key' : 'password';
+        String? keyId = entry['keyId'] is String ? entry['keyId'] as String : null;
+        final identityFile = entry['identityFile'] is String
+            ? (entry['identityFile'] as String)
+            : null;
+        if (authType == 'key' &&
+            (keyId == null || await KeyStorageService.getKeyPem(keyId) == null)) {
+          keyId = null;
+          if (identityFile == null || identityFile.isEmpty) {
+            authType = 'password';
+            missingKeys++;
+          }
+        }
+        await DatabaseService.insertHost(SshHost(
+          label: label.trim(),
+          host: hostName.trim(),
+          port: port,
+          username: username.trim(),
+          authType: authType,
+          keyId: keyId,
+          proxyJump: entry['proxyJump'] is String ? entry['proxyJump'] as String : null,
+          identityFile: identityFile,
+        ));
+        existingKeys.add(key);
+        imported++;
+      }
+      await _loadHosts();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(
+            'Imported $imported host(s); skipped $skipped duplicate/invalid entries'
+            '${missingKeys > 0 ? '. $missingKeys key-based host(s) need a key selected again' : ''}.',
+          )),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import failed: $e')),
+        );
+      }
+    }
+  }
+
+
+  Future<void> _importSshConfig() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(withData: true);
+      if (picked == null || picked.files.isEmpty) return;
+      final file = picked.files.single;
+      final raw = file.bytes != null
+          ? utf8.decode(file.bytes!, allowMalformed: true)
+          : await File(file.path!).readAsString();
+      final parsed = SshConfigParser.parse(
+        raw,
+        defaultUsername: Platform.environment['USER'] ??
+            Platform.environment['USERNAME'],
+      );
+
+      final existing = await DatabaseService.getHosts();
+      final existingKeys = existing
+          .map((host) => host.host.toLowerCase() + ':' +
+              host.port.toString() + ':' + host.username.toLowerCase())
+          .toSet();
+      final configDirectory = file.path == null
+          ? null
+          : File(file.path!).parent.path;
+      var imported = 0;
+      var skipped = 0;
+      for (final entry in parsed.entries) {
+        final username = entry.username ?? '';
+        if (entry.host.isEmpty || username.isEmpty) {
+          skipped++;
+          continue;
+        }
+        final key = entry.host.toLowerCase() + ':' +
+            entry.port.toString() + ':' + username.toLowerCase();
+        if (existingKeys.contains(key)) {
+          skipped++;
+          continue;
+        }
+
+        String? identityFile = entry.identityFile;
+        if (identityFile != null &&
+            !identityFile.startsWith('/') &&
+            !RegExp(r'^[A-Za-z]:[\\/]').hasMatch(identityFile)) {
+          if (identityFile.startsWith('~/')) {
+            final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
+            if (home != null) {
+              identityFile = home + Platform.pathSeparator +
+                  identityFile.substring(2);
+            }
+          } else if (configDirectory != null) {
+            identityFile = configDirectory + Platform.pathSeparator + identityFile;
+          }
+        }
+        await DatabaseService.insertHost(SshHost(
+          label: entry.alias,
+          host: entry.host,
+          port: entry.port,
+          username: username,
+          authType: identityFile != null ? 'key' : 'password',
+          identityFile: identityFile,
+          proxyJump: entry.proxyJump,
+        ));
+        existingKeys.add(key);
+        imported++;
+      }
+      await _loadHosts();
+      if (mounted) {
+        final warnings = parsed.warnings.isEmpty
+            ? ''
+            : ' Notes: ' + parsed.warnings.join(' ');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(
+            'SSH config: imported ' + imported.toString() +
+            ' host(s), skipped ' + skipped.toString() +
+            ' duplicate/unsupported entries.' + warnings,
+          )),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('SSH config import failed: ' + e.toString())),
+        );
+      }
+    }
+  }
+
 
   Future<void> _deleteHost(SshHost host) async {
     final confirm = await showDialog<bool>(
@@ -81,6 +367,31 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.import_export, color: AppTheme.textSecondary),
+            tooltip: 'Import or export hosts',
+            onSelected: (value) {
+              if (value == 'import') _importHosts();
+              if (value == 'export') _exportHosts();
+              if (value == 'ssh_config') _importSshConfig();
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'import', child: Text('Import hosts (JSON)')),
+              PopupMenuItem(value: 'export', child: Text('Export hosts (JSON)')),
+              PopupMenuItem(value: 'ssh_config', child: Text('Import OpenSSH config')),
+            ],
+          ),
+          if (!Platform.isLinux)
+            IconButton(
+              icon: Icon(
+                AppLockGate.isEnabled ? Icons.lock : Icons.lock_open,
+                color: AppTheme.accent,
+              ),
+              tooltip: AppLockGate.isEnabled
+                  ? 'Disable app lock'
+                  : 'Enable app lock',
+              onPressed: _toggleAppLock,
+            ),
           IconButton(
             icon: const Icon(Icons.vpn_key_outlined, color: AppTheme.accentPurple),
             tooltip: LocalizationService.translate('keys_title'),
