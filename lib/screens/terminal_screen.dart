@@ -369,9 +369,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   String _expandIdentityPath(String value) {
     final trimmed = value.trim();
-    if (trimmed == '~') return Platform.environment['HOME'] ?? trimmed;
+    if (trimmed == '~') return Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'] ?? trimmed;
     if (trimmed.startsWith('~/')) {
-      final home = Platform.environment['HOME'];
+      final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
       if (home != null && home.isNotEmpty) return '$home/${trimmed.substring(2)}';
     }
     return trimmed;
