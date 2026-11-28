@@ -39,6 +39,10 @@
             android:value="2" />
     </application>
     <queries>
+        <!-- Required on Android 11+ to discover installed speech recognition services. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" />
