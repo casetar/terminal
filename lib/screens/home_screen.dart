@@ -189,11 +189,16 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         var authType = entry['authType'] == 'key' ? 'key' : 'password';
         String? keyId = entry['keyId'] is String ? entry['keyId'] as String : null;
+        final identityFile = entry['identityFile'] is String
+            ? (entry['identityFile'] as String)
+            : null;
         if (authType == 'key' &&
             (keyId == null || await KeyStorageService.getKeyPem(keyId) == null)) {
-          authType = 'password';
           keyId = null;
-          missingKeys++;
+          if (identityFile == null || identityFile.isEmpty) {
+            authType = 'password';
+            missingKeys++;
+          }
         }
         await DatabaseService.insertHost(SshHost(
           label: label.trim(),
@@ -203,7 +208,7 @@ class _HomeScreenState extends State<HomeScreen> {
           authType: authType,
           keyId: keyId,
           proxyJump: entry['proxyJump'] is String ? entry['proxyJump'] as String : null,
-          identityFile: entry['identityFile'] is String ? entry['identityFile'] as String : null,
+          identityFile: identityFile,
         ));
         existingKeys.add(key);
         imported++;
@@ -278,14 +283,12 @@ class _HomeScreenState extends State<HomeScreen> {
             identityFile = configDirectory + Platform.pathSeparator + identityFile;
           }
         }
-        final hasLocalIdentity = identityFile != null &&
-            await File(identityFile).exists();
         await DatabaseService.insertHost(SshHost(
           label: entry.alias,
           host: entry.host,
           port: entry.port,
           username: username,
-          authType: hasLocalIdentity ? 'key' : 'password',
+          authType: identityFile != null ? 'key' : 'password',
           identityFile: identityFile,
           proxyJump: entry.proxyJump,
         ));
