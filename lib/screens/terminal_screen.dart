@@ -505,7 +505,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         session!.stdout
             .transform(const Utf8Decoder(allowMalformed: true))
             .listen(terminal.write);
-        session.stderr
+        session!.stderr
             .transform(const Utf8Decoder(allowMalformed: true))
             .listen((text) {
           terminal.write('\x1b[31m$text\x1b[0m');
