@@ -65,6 +65,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
   final _searchController = TextEditingController();
   int _searchIndex = 0;
   bool _searchCaseSensitive = false;
+  bool _ctrlModifierActive = false;
+  bool _altModifierActive = false;
   List<int> _searchLines = [];
   // Scroll controller for terminal view
   final ScrollController _terminalScrollController = ScrollController();
@@ -293,7 +295,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _loading = false;
 
       // Ensure the terminal's onOutput updates for our current state
-      terminal.onOutput = _sendInput;
+      terminal.onOutput = _handleTerminalOutput;
 
       // Set up terminal resize for either SSH shell or Mosh transport.
       terminal.onResize = _resizeRemoteTerminal;
@@ -630,6 +632,32 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _client?.close();
     }
     Navigator.pop(context);
+  }
+
+  void _handleTerminalOutput(String text) {
+    if (text.isEmpty || (!_ctrlModifierActive && !_altModifierActive)) {
+      _sendInput(text);
+      return;
+    }
+
+    var transformed = text;
+    if (_ctrlModifierActive) {
+      final first = text.codeUnitAt(0);
+      int? controlCode;
+      if ((first >= 0x40 && first <= 0x5F) ||
+          (first >= 0x60 && first <= 0x7F)) {
+        controlCode = first & 0x1F;
+      }
+      if (controlCode != null) {
+        transformed = String.fromCharCode(controlCode) + text.substring(1);
+      }
+    }
+    if (_altModifierActive) transformed = '\x1b$transformed';
+    setState(() {
+      _ctrlModifierActive = false;
+      _altModifierActive = false;
+    });
+    _sendInput(transformed);
   }
 
   void _sendInput(String text) {
@@ -1181,8 +1209,24 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     ),
                     const SizedBox(height: 8),
                     Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-                      for (final key in ['Ctrl+C', 'Ctrl+D', 'Ctrl+Z', 'Ctrl+L', 'Ctrl+A', 'Ctrl+E', 'Ctrl+R', 'Home', 'End', 'PgUp', 'PgDn', 'Alt'])
-                        ActionChip(label: Text(key, style: const TextStyle(fontSize: 11)), backgroundColor: AppTheme.bg, side: BorderSide(color: AppTheme.border), onPressed: () { if (key.startsWith('Ctrl+')) { _sendControl(key.substring(5)); } else { _sendInput({'Home': '\x1b[H', 'End': '\x1b[F', 'PgUp': '\x1b[5~', 'PgDn': '\x1b[6~', 'Alt': '\x1b'}[key]!); } }),
+                      ActionChip(
+                        label: Text(_ctrlModifierActive ? 'Ctrl ✓' : 'Ctrl', style: const TextStyle(fontSize: 11)),
+                        backgroundColor: _ctrlModifierActive ? AppTheme.accent.withValues(alpha: 0.18) : AppTheme.bg,
+                        side: BorderSide(color: _ctrlModifierActive ? AppTheme.accent : AppTheme.border),
+                        onPressed: () => setState(() {
+                          _ctrlModifierActive = !_ctrlModifierActive;
+                        }),
+                      ),
+                      ActionChip(
+                        label: Text(_altModifierActive ? 'Alt ✓' : 'Alt', style: const TextStyle(fontSize: 11)),
+                        backgroundColor: _altModifierActive ? AppTheme.accent.withValues(alpha: 0.18) : AppTheme.bg,
+                        side: BorderSide(color: _altModifierActive ? AppTheme.accent : AppTheme.border),
+                        onPressed: () => setState(() {
+                          _altModifierActive = !_altModifierActive;
+                        }),
+                      ),
+                      for (final key in ['Ctrl+C', 'Ctrl+D', 'Ctrl+Z', 'Ctrl+L', 'Ctrl+A', 'Ctrl+E', 'Ctrl+R', 'Home', 'End', 'PgUp', 'PgDn'])
+                        ActionChip(label: Text(key, style: const TextStyle(fontSize: 11)), backgroundColor: AppTheme.bg, side: BorderSide(color: AppTheme.border), onPressed: () { if (key.startsWith('Ctrl+')) { _sendControl(key.substring(5)); } else { _sendInput({'Home': '\x1b[H', 'End': '\x1b[F', 'PgUp': '\x1b[5~', 'PgDn': '\x1b[6~'}[key]!); } }),
                     ]),
                   ],
                   // Длинное поле ввода команды во всю ширину
