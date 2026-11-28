@@ -72,6 +72,7 @@ class _SftpScreenState extends State<SftpScreen> {
 
   Future<void> _initSftp() async {
     try {
+      final agentIdentities = await SshAgentService.loadIdentities();
       final existing = widget.host.id != null
           ? SshSessionManager.getSession(widget.host.id!)
           : null;
