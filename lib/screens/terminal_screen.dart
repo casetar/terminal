@@ -644,8 +644,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (_ctrlModifierActive) {
       final first = text.codeUnitAt(0);
       int? controlCode;
-      if ((first >= 0x40 && first <= 0x5F) ||
-          (first >= 0x60 && first <= 0x7F)) {
+      if (first == 0x3F) {
+        controlCode = 0x7F;
+      } else if ((first >= 0x40 && first <= 0x5F) ||
+          (first >= 0x61 && first <= 0x7A)) {
         controlCode = first & 0x1F;
       }
       if (controlCode != null) {
