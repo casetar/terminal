@@ -10,12 +10,26 @@ import 'package:dartssh2/dartssh2.dart';
 /// Supported on macOS and Linux when the app inherits SSH_AUTH_SOCK. Windows
 /// named-pipe agents and mobile platform keystores are intentionally not
 /// guessed or silently treated as supported.
-class SshAgentService {
+class SshAgentService implements SSHAgentHandler {
   static const _requestIdentities = 11;
   static const _identitiesAnswer = 12;
   static const _signRequest = 13;
   static const _signResponse = 14;
   static const _rsaSha256 = 2;
+
+  @override
+  Future<Uint8List> handleRequest(Uint8List request) async {
+    final path = socketPath;
+    if (path == null) return Uint8List.fromList([_failure]);
+    try {
+      return await _request(path, request);
+    } catch (e) {
+      stderr.writeln('SSH agent forwarding request failed: $e');
+      return Uint8List.fromList([_failure]);
+    }
+  }
+
+  static const _failure = 5;
 
   static String? get socketPath {
     if (!Platform.isLinux && !Platform.isMacOS) return null;
