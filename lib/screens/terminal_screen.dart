@@ -19,6 +19,7 @@ import '../services/ssh_agent_service.dart';
 import 'sftp_screen.dart';
 import 'ssh_tunnels_screen.dart';
 import 'server_monitor_screen.dart';
+import 'split_terminal_screen.dart';
 
 class TerminalScreen extends StatefulWidget {
   final SshHost host;
@@ -1067,6 +1068,21 @@ class _TerminalScreenState extends State<TerminalScreen> {
           ),
           if (!_connected && !_loading)
             IconButton(icon: const Icon(Icons.refresh, color: AppTheme.accent), tooltip: 'Reconnect', onPressed: _connect),
+          IconButton(
+            icon: const Icon(Icons.vertical_split, color: AppTheme.accent),
+            tooltip: 'Split terminal',
+            onPressed: _connected && _client != null
+                ? () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SplitTerminalScreen(
+                          client: _client!,
+                          hostLabel: widget.host.label,
+                        ),
+                      ),
+                    )
+                : null,
+          ),
           IconButton(
             icon: const Icon(Icons.monitor_heart_outlined, color: AppTheme.accentGreen),
             tooltip: 'Server status',
