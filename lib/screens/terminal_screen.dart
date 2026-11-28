@@ -431,6 +431,38 @@ class _TerminalScreenState extends State<TerminalScreen> {
     );
   }
 
+  Future<String?> _requestIdentityPassphrase(SshHost host) async {
+    if (!mounted) return null;
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppTheme.surface,
+        title: Text('Private key passphrase · \${host.label}'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Passphrase'),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Unlock'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
   Future<SSHClient> _createClientForHost(
     SshHost host, {
     Set<int> visited = const {},
@@ -525,7 +557,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
       }
     }
     if (pem != null && pem.isNotEmpty) {
-      keyPairs = SSHKeyPair.fromPem(pem, passphrase);
+      try {
+        keyPairs = SSHKeyPair.fromPem(pem, passphrase);
+      } catch (_) {
+        final enteredPassphrase = await _requestIdentityPassphrase(host);
+        if (enteredPassphrase == null) rethrow;
+        keyPairs = SSHKeyPair.fromPem(pem, enteredPassphrase);
+      }
     }
     final password = await KeyStorageService.getPassword('${host.id}');
     return SSHClient(
