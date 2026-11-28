@@ -19,6 +19,8 @@ class _AddHostScreenState extends State<AddHostScreen> {
   final _portCtrl = TextEditingController(text: '22');
   final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
+  final _proxyJumpCtrl = TextEditingController();
+  final _identityFileCtrl = TextEditingController();
 
   String _authType = 'password';
   String? _selectedKeyId;
@@ -37,6 +39,8 @@ class _AddHostScreenState extends State<AddHostScreen> {
       _userCtrl.text = h.username;
       _authType = h.authType;
       _selectedKeyId = h.keyId;
+      _proxyJumpCtrl.text = h.proxyJump ?? '';
+      _identityFileCtrl.text = h.identityFile ?? '';
     }
   }
 
@@ -57,6 +61,8 @@ class _AddHostScreenState extends State<AddHostScreen> {
       username: _userCtrl.text.trim(),
       authType: _authType,
       keyId: _authType == 'key' ? _selectedKeyId : null,
+      proxyJump: _proxyJumpCtrl.text.trim().isEmpty ? null : _proxyJumpCtrl.text.trim(),
+      identityFile: _identityFileCtrl.text.trim().isEmpty ? null : _identityFileCtrl.text.trim(),
     );
 
     if (widget.editHost == null) {
@@ -121,6 +127,20 @@ class _AddHostScreenState extends State<AddHostScreen> {
               hint: 'root',
               icon: Icons.person_outline,
               validator: (v) => v!.isEmpty ? LocalizationService.translate('username') : null,
+            ),
+            const SizedBox(height: 20),
+            _Field(
+              ctrl: _proxyJumpCtrl,
+              label: 'Jump host (ProxyJump)',
+              hint: 'bastion or user@bastion:22',
+              icon: Icons.route,
+            ),
+            const SizedBox(height: 12),
+            _Field(
+              ctrl: _identityFileCtrl,
+              label: 'IdentityFile path (optional)',
+              hint: '~/.ssh/id_ed25519',
+              icon: Icons.vpn_key_outlined,
             ),
             const SizedBox(height: 24),
             _SectionLabel(LocalizationService.translate('authentication')),
