@@ -5,11 +5,13 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:local_auth/local_auth.dart';
 import '../theme/app_theme.dart';
 import '../services/database_service.dart';
 import '../services/localization_service.dart';
 import '../services/ssh_session_manager.dart';
 import '../services/key_storage_service.dart';
+import '../widgets/app_lock_gate.dart';
 import 'terminal_screen.dart';
 import 'keys_screen.dart';
 import 'add_host_screen.dart';
@@ -37,6 +39,46 @@ class _HomeScreenState extends State<HomeScreen> {
       _hosts = hosts;
       _loading = false;
     });
+  }
+
+  Future<void> _toggleAppLock() async {
+    final auth = LocalAuthentication();
+    try {
+      final supported = await auth.isDeviceSupported();
+      if (!supported) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Device authentication is not available on this device.')),
+          );
+        }
+        return;
+      }
+      final authenticated = await auth.authenticate(
+        localizedReason: AppLockGate.isEnabled
+            ? 'Confirm to disable the app lock'
+            : 'Confirm to enable the app lock',
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: true,
+        ),
+      );
+      if (!authenticated || !mounted) return;
+      await AppLockGate.setEnabled(!AppLockGate.isEnabled);
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLockGate.isEnabled
+              ? 'App lock enabled. SSH screens will be locked in the background.'
+              : 'App lock disabled.'),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update app lock: $e')),
+        );
+      }
+    }
   }
 
   Future<void> _exportHosts() async {
@@ -238,6 +280,14 @@ class _HomeScreenState extends State<HomeScreen> {
               PopupMenuItem(value: 'import', child: Text('Import hosts (JSON)')),
               PopupMenuItem(value: 'export', child: Text('Export hosts (JSON)')),
             ],
+          ),
+          IconButton(
+            icon: Icon(
+              AppLockGate.isEnabled ? Icons.lock : Icons.lock_open,
+              color: AppTheme.accent,
+            ),
+            tooltip: AppLockGate.isEnabled ? 'Disable app lock' : 'Enable biometric app lock',
+            onPressed: _toggleAppLock,
           ),
           IconButton(
             icon: const Icon(Icons.vpn_key_outlined, color: AppTheme.accentPurple),
