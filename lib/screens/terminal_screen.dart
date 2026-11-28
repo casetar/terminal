@@ -83,10 +83,19 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _speechAvailable = await _speech.initialize(
       onError: (error) {
         debugPrint('Speech error: ${error.errorMsg}');
-        if (mounted) setState(() => _isListening = false);
+        if (mounted) {
+          setState(() => _isListening = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Voice input error: ${error.errorMsg}')),
+          );
+        }
       },
       onStatus: (status) {
         debugPrint('Speech status: $status');
+        // The platform may stop listening automatically after silence or timeout.
+        if (mounted && (status == 'done' || status == 'notListening')) {
+          setState(() => _isListening = false);
+        }
       },
     );
 
@@ -449,12 +458,21 @@ class _TerminalScreenState extends State<TerminalScreen> {
   Future<void> _startVoice() async {
     if (!_speechAvailable) return;
 
-    final micStatus = await Permission.microphone.status;
-    if (!micStatus.isGranted) {
-      final result = await Permission.microphone.request();
-      if (!result.isGranted) {
-        debugPrint("Microphone permission not granted");
-        return;
+    // permission_handler does not reliably expose microphone permission on macOS.
+    // speech_to_text.initialize() handles the native permission prompt there.
+    if (!Platform.isMacOS) {
+      final micStatus = await Permission.microphone.status;
+      if (!micStatus.isGranted) {
+        final result = await Permission.microphone.request();
+        if (!result.isGranted) {
+          debugPrint("Microphone permission not granted");
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Microphone permission is required for voice input.')),
+            );
+          }
+          return;
+        }
       }
     }
 
@@ -463,6 +481,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
 
     _voiceBuffer = _inputController.text.trim();
+    if (!mounted) return;
     setState(() => _isListening = true);
 
     final languageCode =
@@ -472,7 +491,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       await _speech.listen(
         onResult: (result) {
           final recognized = result.recognizedWords.trim();
-          if (result.finalResult && recognized.isNotEmpty) {
+          if (mounted && result.finalResult && recognized.isNotEmpty) {
             setState(() {
               _voiceBuffer += (_voiceBuffer.isEmpty ? '' : ' ') + recognized;
               _inputController.text = _voiceBuffer;
