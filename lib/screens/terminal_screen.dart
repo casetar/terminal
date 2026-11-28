@@ -52,6 +52,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   bool _searchOpen = false;
   bool _fullscreen = false;
   double _fontSize = 13;
+  String _terminalTheme = 'midnight';
   final _searchController = TextEditingController();
   int _searchIndex = 0;
   List<int> _searchLines = [];
@@ -72,10 +73,61 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   Future<void> _loadTerminalPreferences() async {
     final saved = await SimpleStorageService.read(_fontSizePreferenceKey);
+    final savedTheme = await SimpleStorageService.read(
+      'terminal_theme_${widget.host.id ?? widget.host.host}',
+    );
     final value = double.tryParse(saved ?? '');
-    if (mounted && value != null && value >= 10 && value <= 22) {
-      setState(() => _fontSize = value);
+    if (mounted) {
+      setState(() {
+        if (value != null && value >= 10 && value <= 22) _fontSize = value;
+        if (['midnight', 'amber', 'light'].contains(savedTheme)) {
+          _terminalTheme = savedTheme!;
+        }
+      });
     }
+  }
+
+  Future<void> _saveTerminalTheme(String value) async {
+    await SimpleStorageService.write(
+      'terminal_theme_${widget.host.id ?? widget.host.host}',
+      value,
+    );
+  }
+
+  TerminalTheme _buildTerminalTheme() {
+    final amber = _terminalTheme == 'amber';
+    final light = _terminalTheme == 'light';
+    final background = light ? const Color(0xFFF4F6F8) : const Color(0xFF080B10);
+    final foreground = light ? const Color(0xFF17212B) : AppTheme.textPrimary;
+    final accent = amber ? const Color(0xFFFFB74D) : (light ? const Color(0xFF1769AA) : AppTheme.accent);
+    final red = light ? const Color(0xFFB3261E) : AppTheme.danger;
+    final green = light ? const Color(0xFF137333) : AppTheme.accentGreen;
+    final purple = light ? const Color(0xFF7B1FA2) : AppTheme.accentPurple;
+    return TerminalTheme(
+      cursor: accent,
+      selection: accent.withValues(alpha: 0.3),
+      foreground: foreground,
+      background: background,
+      black: light ? const Color(0xFF202124) : Colors.black,
+      white: foreground,
+      red: red,
+      green: green,
+      yellow: const Color(0xFFFFD60A),
+      blue: accent,
+      magenta: purple,
+      cyan: accent,
+      brightBlack: AppTheme.textSecondary,
+      brightWhite: foreground,
+      brightRed: red,
+      brightGreen: green,
+      brightYellow: const Color(0xFFFFD60A),
+      brightBlue: accent,
+      brightMagenta: purple,
+      brightCyan: accent,
+      searchHitBackground: accent.withValues(alpha: 0.4),
+      searchHitBackgroundCurrent: accent.withValues(alpha: 0.7),
+      searchHitForeground: background,
+    );
   }
 
   Future<void> _saveFontSize(double value) async {
@@ -477,6 +529,23 @@ class _TerminalScreenState extends State<TerminalScreen> {
               const SizedBox(height: 18),
               Row(children: [const Expanded(child: Text('Font size', style: TextStyle(color: AppTheme.textPrimary))), Text(_fontSize.toStringAsFixed(0), style: const TextStyle(color: AppTheme.accent))]),
               Slider(value: _fontSize, min: 10, max: 22, divisions: 12, activeColor: AppTheme.accent, onChanged: (value) { setState(() => _fontSize = value); setSheetState(() {}); _saveFontSize(value); }),
+              const SizedBox(height: 12),
+              const Text('Color theme', style: TextStyle(color: AppTheme.textPrimary)),
+              DropdownButtonFormField<String>(
+                value: _terminalTheme,
+                dropdownColor: AppTheme.surface,
+                items: const [
+                  DropdownMenuItem(value: 'midnight', child: Text('Midnight')),
+                  DropdownMenuItem(value: 'amber', child: Text('Amber')),
+                  DropdownMenuItem(value: 'light', child: Text('Light')),
+                ],
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() => _terminalTheme = value);
+                  setSheetState(() {});
+                  _saveTerminalTheme(value);
+                },
+              ),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Fullscreen', style: TextStyle(color: AppTheme.textPrimary)), value: _fullscreen, onChanged: (value) { setState(() => _fullscreen = value); setSheetState(() {}); SystemChrome.setEnabledSystemUIMode(value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge); }),
             ]),
           ),
@@ -808,32 +877,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   hardwareKeyboardOnly: true,
                   readOnly: false,
                   controller: terminalController,
-                  theme: TerminalTheme(
-                    cursor: AppTheme.accent,
-                    selection: AppTheme.accent.withValues(alpha: 0.3),
-                    foreground: AppTheme.textPrimary,
-                    background: const Color(0xFF080B10),
-                    black: Colors.black,
-                    white: AppTheme.textPrimary,
-                    red: AppTheme.danger,
-                    green: AppTheme.accentGreen,
-                    yellow: const Color(0xFFFFD60A),
-                    blue: AppTheme.accent,
-                    magenta: AppTheme.accentPurple,
-                    cyan: AppTheme.accent,
-                    brightBlack: AppTheme.textSecondary,
-                    brightWhite: Colors.white,
-                    brightRed: AppTheme.danger,
-                    brightGreen: AppTheme.accentGreen,
-                    brightYellow: const Color(0xFFFFD60A),
-                    brightBlue: AppTheme.accent,
-                    brightMagenta: AppTheme.accentPurple,
-                    brightCyan: AppTheme.accent,
-                    searchHitBackground: AppTheme.accent.withValues(alpha: 0.4),
-                    searchHitBackgroundCurrent:
-                        AppTheme.accent.withValues(alpha: 0.7),
-                    searchHitForeground: const Color(0xFF080B10),
-                  ),
+                  theme: _buildTerminalTheme(),
                   padding: const EdgeInsets.all(8),
                   textStyle: TerminalStyle(fontSize: _fontSize),
                   onTapUp: _handleTerminalTap,
