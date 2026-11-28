@@ -15,7 +15,6 @@ class SshAgentService {
   static const _identitiesAnswer = 12;
   static const _signRequest = 13;
   static const _signResponse = 14;
-  static const _failure = 5;
   static const _rsaSha256 = 2;
 
   static String? get socketPath {
@@ -98,7 +97,7 @@ class SshAgentService {
     ).timeout(const Duration(seconds: 4));
     final completer = Completer<Uint8List>();
     final builder = BytesBuilder(copy: false);
-    StreamSubscription<List<int>>? subscription;
+    late final StreamSubscription<List<int>> subscription;
     socket.add(_frame(payload));
     await socket.flush();
     subscription = socket.listen(
