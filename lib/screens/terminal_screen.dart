@@ -407,21 +407,36 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
       if (useMosh) {
         terminal.write('\x1b[36mStarting Mosh over SSH…\x1b[0m\r\n');
-        final bootstrap = await client.runWithResult(
-          MoshSshBootstrap(term: 'xterm-256color').command(),
+        final bootstrapSession = await client.execute(
+          MoshSshBootstrap(
+            locale: 'C.UTF-8',
+            term: 'xterm-256color',
+          ).command(),
         );
-        if (bootstrap.exitCode != null && bootstrap.exitCode != 0) {
-          final message = utf8.decode(bootstrap.output, allowMalformed: true);
-          throw StateError(message.isEmpty
-              ? 'Could not start mosh-server. Install mosh-server on the remote host.'
-              : message.trim());
+        final bootstrapOutput = StringBuffer();
+        Future<void> drain(Stream<List<int>> stream) async {
+          await for (final chunk in stream) {
+            bootstrapOutput.write(utf8.decode(chunk, allowMalformed: true));
+          }
         }
-        final bootstrapOutput =
-            utf8.decode(bootstrap.stdout, allowMalformed: true);
-        final server = MoshServerConfig.parse(
-          bootstrapOutput,
-          host: widget.host.host,
-        );
+        await Future.wait([
+          drain(bootstrapSession.stdout),
+          drain(bootstrapSession.stderr),
+        ]).timeout(const Duration(seconds: 20));
+        late final MoshServerConfig server;
+        try {
+          server = MoshServerConfig.parse(
+            bootstrapOutput.toString(),
+            host: widget.host.host,
+          );
+        } catch (e) {
+          final details = bootstrapOutput.toString().trim();
+          throw StateError(
+            details.isEmpty
+                ? 'Remote host did not start mosh-server. Install mosh-server and allow its UDP port range.'
+                : details,
+          );
+        }
         moshSession = await MoshSession.connect(
           server: server,
           cipher: MoshPacketCipher.aesOcb(server.key),
