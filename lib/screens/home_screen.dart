@@ -290,7 +290,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               tooltip: AppLockGate.isEnabled
                   ? 'Disable app lock'
-                  : 'Enable biometric app lock',
+                  : 'Enable app lock',
               onPressed: _toggleAppLock,
             ),
           IconButton(
