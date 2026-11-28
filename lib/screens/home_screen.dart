@@ -64,6 +64,7 @@ class _HomeScreenState extends State<HomeScreen> {
       );
       if (!authenticated || !mounted) return;
       await AppLockGate.setEnabled(!AppLockGate.isEnabled);
+      if (!mounted) return;
       setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
