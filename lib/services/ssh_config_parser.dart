@@ -25,33 +25,23 @@ class SshConfigParseResult {
   const SshConfigParseResult(this.entries, this.warnings);
 }
 
-/// Small, deliberately conservative parser for the common OpenSSH client
-/// directives used to create app host profiles. Unknown directives are ignored.
+/// Conservative parser for the common OpenSSH directives used by this app.
+/// Unsupported directives are reported rather than silently interpreted.
 class SshConfigParser {
   static SshConfigParseResult parse(
     String source, {
     String? defaultUsername,
   }) {
     final global = <String, String>{};
-    final wildcard = <String, String>{};
-    final blocks = <({List<String> aliases, Map<String, String> values})>[];
+    final blocks = <({List<String> patterns, Map<String, String> values})>[];
     Map<String, String>? values;
-    List<String> aliases = const [];
+    List<String> patterns = const [];
     var inMatch = false;
     final warnings = <String>[];
 
     void finish() {
       if (values == null) return;
-      final hasWildcard = aliases.any(
-        (alias) => alias.contains('*') || alias.contains('?'),
-      );
-      if (hasWildcard && aliases.every(
-        (alias) => alias.contains('*') || alias.contains('?') || alias.startsWith('!'),
-      )) {
-        values!.forEach((key, value) => wildcard.putIfAbsent(key, () => value));
-      } else {
-        blocks.add((aliases: aliases, values: values!));
-      }
+      blocks.add((patterns: patterns, values: values!));
       values = null;
     }
 
@@ -61,11 +51,11 @@ class SshConfigParser {
       final splitAt = line.indexOf(RegExp(r'\s'));
       if (splitAt < 0) continue;
       final key = line.substring(0, splitAt).toLowerCase();
-      var rawValue = line.substring(splitAt).trim();
+      final rawValue = line.substring(splitAt).trim();
       if (key == 'host') {
         finish();
         inMatch = false;
-        aliases = _tokens(rawValue);
+        patterns = _tokens(rawValue);
         values = <String, String>{};
         continue;
       }
@@ -82,46 +72,74 @@ class SshConfigParser {
       }
       final tokens = _tokens(rawValue);
       if (tokens.isEmpty) continue;
-      rawValue = tokens.join(' ');
       final target = values ?? global;
-      // OpenSSH generally uses the first obtained value for a parameter.
-      target.putIfAbsent(key, () => rawValue);
+      // OpenSSH uses the first obtained value for most scalar options.
+      target.putIfAbsent(key, () => tokens.join(' '));
     }
     finish();
 
-    final entries = <SshConfigEntry>[];
+    final aliases = <String>{};
     for (final block in blocks) {
-      final effective = <String, String>{};
-      for (final sourceMap in [global, wildcard, block.values]) {
-        sourceMap.forEach((key, value) => effective.putIfAbsent(key, () => value));
-      }
-      for (final alias in block.aliases) {
-        if (alias.isEmpty || alias.startsWith('!') ||
-            alias.contains('*') || alias.contains('?')) {
-          continue;
+      for (final pattern in block.patterns) {
+        if (!pattern.startsWith('!') &&
+            !pattern.contains('*') &&
+            !pattern.contains('?')) {
+          aliases.add(pattern);
         }
-        final port = int.tryParse(effective['port'] ?? '22');
-        if (port == null || port < 1 || port > 65535) {
-          warnings.add('Invalid port for Host $alias; entry skipped.');
-          continue;
-        }
-        final identity = effective['identityfile'];
-        final proxy = effective['proxyjump'];
-        entries.add(SshConfigEntry(
-          alias: alias,
-          host: effective['hostname'] ?? alias,
-          username: effective['user'] ?? defaultUsername,
-          port: port,
-          identityFile: identity == null || identity.toLowerCase() == 'none'
-              ? null
-              : identity,
-          proxyJump: proxy == null || proxy.toLowerCase() == 'none'
-              ? null
-              : proxy,
-        ));
       }
     }
+
+    final entries = <SshConfigEntry>[];
+    for (final alias in aliases) {
+      final effective = <String, String>{...global};
+      for (final block in blocks) {
+        if (_matchesHost(alias, block.patterns)) {
+          block.values.forEach((key, value) => effective.putIfAbsent(key, () => value));
+        }
+      }
+      final port = int.tryParse(effective['port'] ?? '22');
+      if (port == null || port < 1 || port > 65535) {
+        warnings.add('Invalid port for Host $alias; entry skipped.');
+        continue;
+      }
+      final identity = effective['identityfile'];
+      final proxy = effective['proxyjump'];
+      entries.add(SshConfigEntry(
+        alias: alias,
+        host: effective['hostname'] ?? alias,
+        username: effective['user'] ?? defaultUsername,
+        port: port,
+        identityFile: identity == null || identity.toLowerCase() == 'none'
+            ? null
+            : identity,
+        proxyJump: proxy == null || proxy.toLowerCase() == 'none'
+            ? null
+            : proxy,
+      ));
+    }
     return SshConfigParseResult(entries, warnings);
+  }
+
+  static bool _matchesHost(String host, List<String> patterns) {
+    final positive = patterns.where((item) => !item.startsWith('!')).toList();
+    final negative = patterns
+        .where((item) => item.startsWith('!'))
+        .map((item) => item.substring(1))
+        .toList();
+    final matchesPositive = positive.isEmpty ||
+        positive.any((pattern) => _matchesPattern(host, pattern));
+    final matchesNegative =
+        negative.any((pattern) => _matchesPattern(host, pattern));
+    return matchesPositive && !matchesNegative;
+  }
+
+  static bool _matchesPattern(String value, String pattern) {
+    final expression = '^' +
+        RegExp.escape(pattern)
+            .replaceAll(r'\*', '.*')
+            .replaceAll(r'\?', '.') +
+        r'$';
+    return RegExp(expression, caseSensitive: false).hasMatch(value);
   }
 
   static List<String> _tokens(String input) {
@@ -136,7 +154,7 @@ class SshConfigParser {
         escaped = false;
       } else if (char == r'\' && quote != "'") {
         escaped = true;
-      } else if ((char == '"' || char == "'")) {
+      } else if (char == '"' || char == "'") {
         if (quote == null) {
           quote = char;
         } else if (quote == char) {
