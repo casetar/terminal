@@ -363,7 +363,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   void _scheduleReconnect() {
     if (!_autoReconnect || !mounted || _connected || _connecting || _reconnectTimer != null) return;
-    final seconds = (1 << _reconnectAttempts.clamp(0, 5)).clamp(2, 30);
+    final seconds = (1 << _reconnectAttempts.clamp(0, 5).toInt()).clamp(2, 30).toInt();
     _reconnectAttempts++;
     setState(() => _statusMsg = 'Reconnecting in ${seconds}s…');
     _reconnectTimer = Timer(Duration(seconds: seconds), () {
