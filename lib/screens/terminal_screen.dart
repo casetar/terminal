@@ -523,18 +523,25 @@ class _TerminalScreenState extends State<TerminalScreen> {
       await _speech.listen(
         onResult: (result) {
           final recognized = result.recognizedWords.trim();
-          if (mounted && result.finalResult && recognized.isNotEmpty) {
+          if (mounted && recognized.isNotEmpty) {
             setState(() {
-              _voiceBuffer += (_voiceBuffer.isEmpty ? '' : ' ') + recognized;
-              _inputController.text = _voiceBuffer;
+              // Partial results replace the current phrase; final results commit it.
+              final draft = _voiceBuffer.isEmpty
+                  ? recognized
+                  : '$_voiceBuffer $recognized';
+              _inputController.value = TextEditingValue(
+                text: draft,
+                selection: TextSelection.collapsed(offset: draft.length),
+              );
+              if (result.finalResult) _voiceBuffer = draft;
             });
           }
         },
         listenOptions: stt.SpeechListenOptions(
           localeId: languageCode,
           listenFor: const Duration(minutes: 5),
-          pauseFor: const Duration(minutes: 5),
-          partialResults: false,
+          pauseFor: const Duration(seconds: 5),
+          partialResults: true,
           cancelOnError: false,
         ),
       );
