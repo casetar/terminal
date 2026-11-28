@@ -57,7 +57,10 @@ class _HomeScreenState extends State<HomeScreen> {
         localizedReason: AppLockGate.isEnabled
             ? 'Confirm to disable the app lock'
             : 'Confirm to enable the app lock',
-        persistAcrossBackgrounding: true,
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: true,
+        ),
       );
       if (!authenticated || !mounted) return;
       await AppLockGate.setEnabled(!AppLockGate.isEnabled);
