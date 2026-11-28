@@ -213,6 +213,9 @@ class _SftpScreenState extends State<SftpScreen> {
     }
   }
 
+  String _shellQuote(String value) =>
+      "'${value.replaceAll("'", "'\\''")}'";
+
   Future<void> _zipAndDownloadFolder(SftpName item) async {
     try {
       setState(() => _loading = true);
@@ -225,11 +228,13 @@ class _SftpScreenState extends State<SftpScreen> {
       } else {
         remotePath = '$_currentPath/$folderName';
       }
-      final zipRemotePath = '/tmp/${folderName.replaceAll('/', '_')}.zip';
+      final zipRemotePath =
+          '/tmp/${folderName.replaceAll('/', '_')}_${DateTime.now().microsecondsSinceEpoch}.zip';
 
-      // Create zip on server via SSH
+      // Quote both paths as POSIX shell arguments. Folder names may contain
+      // quotes, dollar signs, or shell metacharacters supplied by the server.
       final result = await _client!.runWithResult(
-        'zip -r "$zipRemotePath" "$remotePath"',
+        'zip -r ${_shellQuote(zipRemotePath)} ${_shellQuote(remotePath)}',
         stdout: false,
         stderr: true,
       );
