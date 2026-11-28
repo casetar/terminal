@@ -318,13 +318,16 @@ class _SftpScreenState extends State<SftpScreen> {
           }
           fileCompleted = !_cancelTransfer;
         } finally {
-          await sink.close();
-          _activeRemoteTransferFile = null;
           try {
-            await remoteFile.close();
-          } catch (_) {}
-          if (!fileCompleted && await localFile.exists()) {
-            await localFile.delete();
+            await sink.close();
+          } finally {
+            _activeRemoteTransferFile = null;
+            try {
+              await remoteFile.close();
+            } catch (_) {}
+            if (!fileCompleted && await localFile.exists()) {
+              await localFile.delete();
+            }
           }
         }
         if (!fileCompleted) break;
