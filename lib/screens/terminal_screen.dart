@@ -126,7 +126,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
       // initialize() is a one-time operation for this SpeechToText instance.
       if (_speechInitializationAttempted) return _speechAvailable;
-      _speechInitializationAttempted = true;
 
       final available = await _speech.initialize(
         onError: (error) {
@@ -145,6 +144,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
           }
         },
       );
+
+      // Mark the attempt only after initialize completes. If it throws before
+      // completing, a later user action can safely retry initialization.
+      _speechInitializationAttempted = true;
 
       if (available) {
         try {
