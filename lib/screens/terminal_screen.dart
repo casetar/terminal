@@ -31,7 +31,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   SSHClient? _client;
   SSHSession? _session;
   bool _connected = false;
-  // ignore: unused_field
+  bool _connecting = false;
   bool _loading = true;
   String _statusMsg = '';
 
@@ -60,12 +60,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
   void initState() {
     super.initState();
     _speech = stt.SpeechToText();
-    _initSpeech();
+    // Speech permissions are requested only after the user taps the mic.
     _initSession();
-  }
-
-  Future<void> _initSpeech() async {
-    await _ensureSpeechReady();
   }
 
   Future<bool> _ensureSpeechReady() async {
@@ -221,7 +217,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _connect() async {
-    if (!mounted) return;
+    if (!mounted || _connecting || _connected) return;
+    _connecting = true;
     setState(() {
       _loading = true;
       _statusMsg = LocalizationService.translate('connecting');
@@ -296,21 +293,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
         _statusMsg = LocalizationService.translate('connected');
       });
 
-      // Auto-attach or install tmux to persist the session
-      Future.delayed(const Duration(milliseconds: 150), () {
-        if (_connected && _session != null) {
-          const tmuxCmd = 'if ! command -v tmux >/dev/null 2>&1; then '
-              'echo "Installing tmux on server..."; '
-              'if [ "\$(id -u)" = "0" ]; then '
-              '  (apt-get update && apt-get install -y tmux) || (yum install -y tmux) || (apk add tmux); '
-              'else '
-              '  (sudo apt-get update && sudo apt-get install -y tmux) || (sudo yum install -y tmux) || (sudo apk add tmux); '
-              'fi; '
-              'fi; '
-              'tmux attach -t savun || tmux new -s savun || exec \$SHELL\n';
-          _sendInput(tmuxCmd);
-        }
-      });
+      // Do not install software or start tmux automatically on a remote host.
+      // A future per-host setting can offer attach/create with explicit consent.
 
       if (widget.host.id != null) {
         SshSessionManager.addSession(
@@ -382,6 +366,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
         }
       });
     } catch (e) {
+      try { _session?.close(); } catch (_) {}
+      try { _client?.close(); } catch (_) {}
+      _session = null;
+      _client = null;
       terminal.write(
           '\x1b[31m✗ ${LocalizationService.translate('error')}: $e\x1b[0m\r\n');
       if (!mounted) return;
@@ -390,6 +378,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
         _connected = false;
         _statusMsg = LocalizationService.translate('error');
       });
+    } finally {
+      _connecting = false;
     }
   }
 
