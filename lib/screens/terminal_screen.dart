@@ -44,6 +44,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
   // Arrow keys overlay (shown after Escape)
   // Arrow keys overlay (shown after Escape)
   bool _showArrows = false;
+  bool _ctrlMode = false;
+  bool _searchOpen = false;
+  bool _fullscreen = false;
+  double _fontSize = 13;
+  final _searchController = TextEditingController();
+  int _searchIndex = 0;
+  List<int> _searchLines = [];
   // Scroll controller for terminal view
   final ScrollController _terminalScrollController = ScrollController();
 
@@ -122,6 +129,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _connect() async {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _statusMsg = LocalizationService.translate('connecting');
+    });
     try {
       try {
         _session?.close();
@@ -172,6 +184,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
         ),
       );
       _session = session;
+      if (!mounted) {
+        session.close();
+        client.close();
+        return;
+      }
 
       // Set up onResize callback for new session
       terminal.onResize = (width, height, pxWidth, pxHeight) {
@@ -180,6 +197,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
       terminal.write(
           '\x1b[32m✓ ${LocalizationService.translate('connected')}!\x1b[0m\r\n\r\n');
+      if (!mounted) return;
       setState(() {
         _connected = true;
         _loading = false;
@@ -274,6 +292,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     } catch (e) {
       terminal.write(
           '\x1b[31m✗ ${LocalizationService.translate('error')}: $e\x1b[0m\r\n');
+      if (!mounted) return;
       setState(() {
         _loading = false;
         _connected = false;
@@ -293,9 +312,76 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   void _sendInput(String text) {
-    if (_session != null && text.isNotEmpty) {
+    if (_connected && _session != null && text.isNotEmpty) {
       _session!.write(utf8.encode(text));
     }
+  }
+
+  void _sendControl(String key) {
+    final code = key.toUpperCase().codeUnitAt(0) - 64;
+    _sendInput(String.fromCharCode(code));
+  }
+
+  List<int> _findSearchMatches(String query) {
+    if (query.trim().isEmpty) return [];
+    final needle = query.toLowerCase();
+    final matches = <int>[];
+    for (var i = 0; i < terminal.buffer.lines.length; i++) {
+      if (terminal.buffer.lines[i].getText().toLowerCase().contains(needle)) {
+        matches.add(i);
+      }
+    }
+    return matches;
+  }
+
+  void _updateSearch(String value) {
+    setState(() {
+      _searchLines = _findSearchMatches(value);
+      _searchIndex = 0;
+    });
+    if (_searchLines.isNotEmpty) _jumpToSearchMatch(0);
+  }
+
+  void _jumpToSearchMatch(int index) {
+    if (_searchLines.isEmpty || !_terminalScrollController.hasClients) return;
+    final line = _searchLines[index.clamp(0, _searchLines.length - 1)];
+    final fraction = terminal.buffer.lines.length <= 1
+        ? 1.0
+        : line / (terminal.buffer.lines.length - 1);
+    final position = _terminalScrollController.position;
+    _terminalScrollController.animateTo(
+      position.maxScrollExtent * fraction,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _moveSearch(int delta) {
+    if (_searchLines.isEmpty) return;
+    setState(() => _searchIndex = (_searchIndex + delta + _searchLines.length) % _searchLines.length);
+    _jumpToSearchMatch(_searchIndex);
+  }
+
+  Future<void> _showTerminalSettings() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.surface,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Terminal appearance', style: TextStyle(color: AppTheme.textPrimary, fontSize: 18, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 18),
+              Row(children: [const Expanded(child: Text('Font size', style: TextStyle(color: AppTheme.textPrimary))), Text(_fontSize.toStringAsFixed(0), style: const TextStyle(color: AppTheme.accent))]),
+              Slider(value: _fontSize, min: 10, max: 22, divisions: 12, activeColor: AppTheme.accent, onChanged: (value) { setState(() => _fontSize = value); setSheetState(() {}); }),
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Fullscreen', style: TextStyle(color: AppTheme.textPrimary)), value: _fullscreen, onChanged: (value) { setState(() => _fullscreen = value); setSheetState(() {}); SystemChrome.setEnabledSystemUIMode(value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge); }),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 
   void _toggleArrows() {
@@ -423,7 +509,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _speech.cancel();
     _terminalScrollController.dispose();
     _inputController.dispose();
+    _searchController.dispose();
     _inputFocus.dispose();
+    if (_fullscreen) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
 
@@ -446,11 +534,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         actions: [
           // Status indicator
           GestureDetector(
-            onDoubleTap: () {
-              if (!_connected) {
-                _connect();
-              }
-            },
+            onTap: _connected || _loading ? null : _connect,
             child: Container(
               margin: const EdgeInsets.symmetric(vertical: 12),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -473,7 +557,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     height: 6,
                     decoration: const BoxDecoration(
                       shape: BoxShape.circle,
-                      color: AppTheme.accentGreen,
+                      color: _connected ? AppTheme.accentGreen : (_loading ? AppTheme.warning : AppTheme.danger),
                     ),
                   ),
                   const SizedBox(width: 5),
@@ -483,7 +567,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                             _statusMsg ==
                                 LocalizationService.translate('connecting')
                         ? _statusMsg
-                        : '$_statusMsg (двойной тап)',
+                        : _statusMsg,
                     style: TextStyle(
                       fontSize: 11,
                       color: _connected ? AppTheme.accentGreen : AppTheme.danger,
@@ -494,6 +578,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
               ),
             ),
           ),
+          if (!_connected && !_loading)
+            IconButton(icon: const Icon(Icons.refresh, color: AppTheme.accent), tooltip: 'Reconnect', onPressed: _connect),
           IconButton(
             icon: const Icon(Icons.folder, color: AppTheme.accentPurple),
             tooltip: 'SFTP',
@@ -599,7 +685,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     searchHitForeground: const Color(0xFF080B10),
                   ),
                   padding: const EdgeInsets.all(8),
-                  textStyle: const TerminalStyle(fontSize: 13),
+                  textStyle: TerminalStyle(fontSize: _fontSize),
                   onTapUp: _handleTerminalTap,
                 ),
               ),
@@ -609,6 +695,18 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
 
           // Input bar with voice
+          if (_searchOpen)
+            Container(
+              color: AppTheme.surface,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: Row(children: [
+                Expanded(child: TextField(controller: _searchController, onChanged: _updateSearch, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(hintText: 'Search terminal output', isDense: true, prefixIcon: Icon(Icons.search)))),
+                Text(_searchLines.isEmpty ? '0' : '${_searchIndex + 1}/${_searchLines.length}', style: const TextStyle(color: AppTheme.textSecondary)),
+                IconButton(icon: const Icon(Icons.keyboard_arrow_up), onPressed: () => _moveSearch(-1)),
+                IconButton(icon: const Icon(Icons.keyboard_arrow_down), onPressed: () => _moveSearch(1)),
+                IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() { _searchOpen = false; _searchController.clear(); _searchLines = []; })),
+              ]),
+            ),
           Container(
             color: AppTheme.surface,
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
@@ -653,6 +751,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+                      for (final key in ['Ctrl+C', 'Ctrl+D', 'Ctrl+Z', 'Ctrl+L', 'Ctrl+A', 'Ctrl+E', 'Ctrl+R', 'Home', 'End', 'PgUp', 'PgDn', 'Alt'])
+                        ActionChip(label: Text(key, style: const TextStyle(fontSize: 11)), backgroundColor: AppTheme.bg, side: BorderSide(color: AppTheme.border), onPressed: () { if (key.startsWith('Ctrl+')) { _sendControl(key.substring(5)); } else { _sendInput({'Home': '\\x1b[H', 'End': '\\x1b[F', 'PgUp': '\\x1b[5~', 'PgDn': '\\x1b[6~', 'Alt': '\\x1b'}[key]!); } }),
+                    ]),
                   ],
                   // Длинное поле ввода команды во всю ширину
                   TextField(
@@ -696,6 +798,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
                           tooltip: _showArrows ? 'Hide arrows' : 'Keyboard arrows',
                           onTap: _toggleArrows,
                         ),
+                        const SizedBox(width: 8),
+                        _IconBtn(icon: Icons.search, color: AppTheme.textSecondary, tooltip: 'Search', onTap: () => setState(() => _searchOpen = !_searchOpen)),
+                        const SizedBox(width: 8),
+                        _IconBtn(icon: Icons.tune, color: AppTheme.textSecondary, tooltip: 'Terminal settings', onTap: _showTerminalSettings),
                         const SizedBox(width: 8),
                         // Tab
                         _IconBtn(
@@ -789,14 +895,14 @@ class _IconBtn extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 36,
-          height: 36,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: color.withValues(alpha: 0.3)),
           ),
-          child: Icon(icon, color: color, size: 18),
+          child: Icon(icon, color: color, size: 20),
         ),
       ),
     );
