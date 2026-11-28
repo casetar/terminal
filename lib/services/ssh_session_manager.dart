@@ -57,7 +57,11 @@ class SshSessionManager {
   }
 
   static void removeSessionOnly(int hostId) {
-    _sessions.remove(hostId);
+    final session = _sessions.remove(hostId);
+    if (session == null) return;
+    for (final jumpClient in session.jumpClients.reversed) {
+      try { jumpClient.close(); } catch (_) {}
+    }
   }
 
   static List<SshSession> get activeSessions => _sessions.values.toList();
