@@ -31,6 +31,8 @@ class _SplitTerminalScreenState extends State<SplitTerminalScreen> {
   StreamSubscription<List<int>>? _leftOutput;
   StreamSubscription<List<int>>? _rightOutput;
   bool _loading = true;
+  bool _leftClosed = false;
+  bool _rightClosed = false;
   String? _error;
 
   @override
@@ -70,10 +72,10 @@ class _SplitTerminalScreenState extends State<SplitTerminalScreen> {
         _right.write('\x1b[31m' + utf8.decode(bytes, allowMalformed: true) + '\x1b[0m');
       });
       _leftSession!.done.then((_) {
-        if (mounted) setState(() {});
+        if (mounted) setState(() => _leftClosed = true);
       });
       _rightSession!.done.then((_) {
-        if (mounted) setState(() {});
+        if (mounted) setState(() => _rightClosed = true);
       });
       setState(() => _loading = false);
     } catch (e) {
@@ -84,7 +86,7 @@ class _SplitTerminalScreenState extends State<SplitTerminalScreen> {
     }
   }
 
-  Widget _pane(String label, Terminal terminal, TerminalController controller, SSHSession? session) {
+  Widget _pane(String label, Terminal terminal, TerminalController controller, SSHSession? session, bool closed) {
     return Column(
       children: [
         Container(
@@ -96,7 +98,7 @@ class _SplitTerminalScreenState extends State<SplitTerminalScreen> {
               Text(label, style: const TextStyle(color: AppTheme.accent, fontSize: 11, fontWeight: FontWeight.bold)),
               const Spacer(),
               Icon(
-                session != null && !session.isClosed ? Icons.circle : Icons.circle_outlined,
+                session != null && !closed ? Icons.circle : Icons.circle_outlined,
                 size: 8,
                 color: session != null && !session.isClosed ? AppTheme.accentGreen : AppTheme.danger,
               ),
@@ -110,7 +112,7 @@ class _SplitTerminalScreenState extends State<SplitTerminalScreen> {
             autofocus: false,
             hardwareKeyboardOnly: false,
             padding: const EdgeInsets.all(6),
-            readOnly: session == null || session.isClosed,
+            readOnly: session == null || closed,
           ),
         ),
       ],
@@ -147,9 +149,9 @@ class _SplitTerminalScreenState extends State<SplitTerminalScreen> {
                     if (constraints.maxWidth >= 720) {
                       return Row(
                         children: [
-                          Expanded(child: _pane('SHELL 1', _left, _leftController, _leftSession)),
+                          Expanded(child: _pane('SHELL 1', _left, _leftController, _leftSession, _leftClosed)),
                           const VerticalDivider(width: 1, color: AppTheme.border),
-                          Expanded(child: _pane('SHELL 2', _right, _rightController, _rightSession)),
+                          Expanded(child: _pane('SHELL 2', _right, _rightController, _rightSession, _rightClosed)),
                         ],
                       );
                     }
