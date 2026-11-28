@@ -55,6 +55,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   String _terminalTheme = 'midnight';
   final _searchController = TextEditingController();
   int _searchIndex = 0;
+  bool _searchCaseSensitive = false;
   List<int> _searchLines = [];
   // Scroll controller for terminal view
   final ScrollController _terminalScrollController = ScrollController();
@@ -477,11 +478,17 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   List<int> _findSearchMatches(String query) {
     if (query.trim().isEmpty) return [];
-    final needle = query.toLowerCase();
+    final needle = _searchCaseSensitive ? query : query.toLowerCase();
     final matches = <int>[];
     for (var i = 0; i < terminal.buffer.lines.length; i++) {
-      if (terminal.buffer.lines[i].getText().toLowerCase().contains(needle)) {
+      final original = terminal.buffer.lines[i].getText();
+      final line = _searchCaseSensitive ? original : original.toLowerCase();
+      var offset = 0;
+      while (offset <= line.length - needle.length) {
+        final found = line.indexOf(needle, offset);
+        if (found < 0) break;
         matches.add(i);
+        offset = found + needle.length;
       }
     }
     return matches;
@@ -894,7 +901,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
               color: AppTheme.surface,
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
               child: Row(children: [
-                Expanded(child: TextField(controller: _searchController, onChanged: _updateSearch, style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(hintText: 'Search terminal output', isDense: true, prefixIcon: Icon(Icons.search)))),
+                Expanded(child: TextField(controller: _searchController, onChanged: _updateSearch, onSubmitted: (_) => _moveSearch(1), style: const TextStyle(color: AppTheme.textPrimary), decoration: const InputDecoration(hintText: 'Search terminal output', isDense: true, prefixIcon: Icon(Icons.search)))),
+                IconButton(
+                  icon: Text('Aa', style: TextStyle(color: _searchCaseSensitive ? AppTheme.accent : AppTheme.textSecondary, fontWeight: FontWeight.w700)),
+                  tooltip: 'Toggle case sensitivity',
+                  onPressed: () {
+                    setState(() => _searchCaseSensitive = !_searchCaseSensitive);
+                    _updateSearch(_searchController.text);
+                  },
+                ),
                 Text(_searchLines.isEmpty ? '0' : '${_searchIndex + 1}/${_searchLines.length}', style: const TextStyle(color: AppTheme.textSecondary)),
                 IconButton(icon: const Icon(Icons.keyboard_arrow_up), onPressed: () => _moveSearch(-1)),
                 IconButton(icon: const Icon(Icons.keyboard_arrow_down), onPressed: () => _moveSearch(1)),
