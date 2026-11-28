@@ -249,7 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
       for (final rawLine in const LineSplitter().convert(raw)) {
         final line = rawLine.trim();
         if (line.isEmpty || line.startsWith('#')) continue;
-        final match = RegExp(r'^([A-Za-z][A-Za-z0-9]*)\\s+(.+?)\\s*
+        final match = RegExp(r'^([A-Za-z][A-Za-z0-9]*)\s+(.+?)\s*
     final confirm = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -591,7 +591,7 @@ class _HostCard extends StatelessWidget {
 ).firstMatch(line);
         if (match == null) continue;
         final key = match.group(1)!.toLowerCase();
-        final value = match.group(2)!.trim().replaceAll(RegExp(r'\\s+#.*
+        final value = match.group(2)!.trim().replaceAll(RegExp(r'\s+#.*
     final confirm = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -931,7 +931,7 @@ class _HostCard extends StatelessWidget {
 ), '');
         if (key == 'host') {
           finishBlock();
-          current = {'_aliases': value.split(RegExp(r'\\s+')).join(' ')};
+          current = {'_aliases': value.split(RegExp(r'\s+')).join(' ')};
         } else if (current != null && ['hostname', 'user', 'port'].contains(key)) {
           current![key] = value.replaceAll(RegExp(r'''^["']|["']
     final confirm = await showDialog<bool>(
