@@ -216,6 +216,92 @@ class _SftpScreenState extends State<SftpScreen> {
   String _shellQuote(String value) =>
       "'${value.replaceAll("'", "'\\''")}'";
 
+  String _remotePath(String name) {
+    if (_currentPath == '.') return name;
+    return _currentPath.endsWith('/') ? '$_currentPath$name' : '$_currentPath/$name';
+  }
+
+  Future<String?> _askForName(String title, {String initial = ''}) async {
+    final controller = TextEditingController(text: initial);
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppTheme.surface,
+        title: Text(title, style: const TextStyle(color: AppTheme.textPrimary)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          style: const TextStyle(color: AppTheme.textPrimary),
+          decoration: const InputDecoration(hintText: 'Name'),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value.trim()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('OK')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || value.isEmpty || value == '.' || value == '..' || value.contains('/')) return null;
+    return value;
+  }
+
+  Future<void> _createDirectory() async {
+    final name = await _askForName('Create folder');
+    if (name == null || !mounted) return;
+    try {
+      await _sftp!.mkdir(_remotePath(name));
+      await _loadDirectory(_currentPath);
+    } catch (e) {
+      if (mounted) setState(() { _error = 'Create folder failed: $e'; _loading = false; });
+    }
+  }
+
+  Future<void> _renameItem(SftpName item) async {
+    final name = await _askForName('Rename', initial: item.filename);
+    if (name == null || name == item.filename || !mounted) return;
+    try {
+      await _sftp!.rename(_remotePath(item.filename), _remotePath(name));
+      await _loadDirectory(_currentPath);
+    } catch (e) {
+      if (mounted) setState(() { _error = 'Rename failed: $e'; _loading = false; });
+    }
+  }
+
+  Future<void> _deleteItem(SftpName item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppTheme.surface,
+        title: const Text('Delete item?', style: TextStyle(color: AppTheme.textPrimary)),
+        content: Text(
+          item.attr.isDirectory
+              ? 'Delete empty folder “${item.filename}”?'
+              : 'Delete “${item.filename}”?',
+          style: const TextStyle(color: AppTheme.textSecondary),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      if (item.attr.isDirectory) {
+        await _sftp!.rmdir(_remotePath(item.filename));
+      } else {
+        await _sftp!.remove(_remotePath(item.filename));
+      }
+      await _loadDirectory(_currentPath);
+    } catch (e) {
+      if (mounted) setState(() {
+        _error = 'Delete failed: ${item.attr.isDirectory ? 'Folder must be empty' : e}';
+        _loading = false;
+      });
+    }
+  }
+
   Future<void> _zipAndDownloadFolder(SftpName item) async {
     try {
       setState(() => _loading = true);
@@ -438,6 +524,11 @@ class _SftpScreenState extends State<SftpScreen> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.create_new_folder, color: AppTheme.accent),
+            tooltip: 'Create folder',
+            onPressed: _createDirectory,
+          ),
+          IconButton(
             icon: const Icon(Icons.upload_file, color: AppTheme.accentGreen),
             tooltip: 'Upload File',
             onPressed: _uploadFile,
@@ -480,39 +571,41 @@ class _SftpScreenState extends State<SftpScreen> {
                                 style: const TextStyle(color: AppTheme.textSecondary),
                               )
                             : null,
-                        trailing: isDir
-                            ? IconButton(
-                                icon: const Icon(
-                                  Icons.archive,
-                                  color: AppTheme.accentPurple,
-                                ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isDir)
+                              IconButton(
+                                icon: const Icon(Icons.archive, color: AppTheme.accentPurple),
                                 tooltip: 'Zip & Download',
                                 onPressed: () => _zipAndDownloadFolder(item),
                               )
-                            : Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  // Edit button for text files
-                                  if (_isTextFile(item.filename))
-                                    IconButton(
-                                      icon: const Icon(
-                                        Icons.edit,
-                                        color: AppTheme.accent,
-                                      ),
-                                      tooltip: 'Edit',
-                                      onPressed: () => _openTextFile(item),
-                                    ),
-                                  if (_isTextFile(item.filename))
-                                    const SizedBox(width: 4),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.download,
-                                      color: AppTheme.accent,
-                                    ),
-                                    onPressed: () => _downloadFile(item),
-                                  ),
-                                ],
+                            else ...[
+                              if (_isTextFile(item.filename))
+                                IconButton(
+                                  icon: const Icon(Icons.edit, color: AppTheme.accent),
+                                  tooltip: 'Edit',
+                                  onPressed: () => _openTextFile(item),
+                                ),
+                              IconButton(
+                                icon: const Icon(Icons.download, color: AppTheme.accent),
+                                tooltip: 'Download',
+                                onPressed: () => _downloadFile(item),
                               ),
+                            ],
+                            PopupMenuButton<String>(
+                              icon: const Icon(Icons.more_vert, color: AppTheme.textSecondary),
+                              onSelected: (action) {
+                                if (action == 'rename') _renameItem(item);
+                                if (action == 'delete') _deleteItem(item);
+                              },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(value: 'rename', child: Text('Rename')),
+                                PopupMenuItem(value: 'delete', child: Text('Delete')),
+                              ],
+                            ),
+                          ],
+                        ),
                         onTap: () => _onItemTap(item),
                       );
                     },
