@@ -439,7 +439,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppTheme.surface,
-        title: Text('Private key passphrase · \${host.label}'),
+        title: Text('Private key passphrase · ${host.label}'),
         content: TextField(
           controller: controller,
           obscureText: true,
@@ -561,8 +561,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
         keyPairs = SSHKeyPair.fromPem(pem, passphrase);
       } catch (_) {
         final enteredPassphrase = await _requestIdentityPassphrase(host);
-        if (enteredPassphrase == null) rethrow;
-        keyPairs = SSHKeyPair.fromPem(pem, enteredPassphrase);
+        if (enteredPassphrase == null) {
+          socket.destroy();
+          rethrow;
+        }
+        try {
+          keyPairs = SSHKeyPair.fromPem(pem, enteredPassphrase);
+        } catch (_) {
+          socket.destroy();
+          rethrow;
+        }
       }
     }
     final password = await KeyStorageService.getPassword('${host.id}');
