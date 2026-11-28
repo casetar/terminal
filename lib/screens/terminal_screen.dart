@@ -773,7 +773,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                       isDense: true,
                     ),
                     onSubmitted: (v) {
-                      _sendInput('$v\n');
+                      _sendInput('$v\r');
                       _inputController.clear();
                     },
                     textInputAction: TextInputAction.send,
