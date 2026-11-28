@@ -282,14 +282,17 @@ class _HomeScreenState extends State<HomeScreen> {
               PopupMenuItem(value: 'export', child: Text('Export hosts (JSON)')),
             ],
           ),
-          IconButton(
-            icon: Icon(
-              AppLockGate.isEnabled ? Icons.lock : Icons.lock_open,
-              color: AppTheme.accent,
+          if (!Platform.isLinux)
+            IconButton(
+              icon: Icon(
+                AppLockGate.isEnabled ? Icons.lock : Icons.lock_open,
+                color: AppTheme.accent,
+              ),
+              tooltip: AppLockGate.isEnabled
+                  ? 'Disable app lock'
+                  : 'Enable biometric app lock',
+              onPressed: _toggleAppLock,
             ),
-            tooltip: AppLockGate.isEnabled ? 'Disable app lock' : 'Enable biometric app lock',
-            onPressed: _toggleAppLock,
-          ),
           IconButton(
             icon: const Icon(Icons.vpn_key_outlined, color: AppTheme.accentPurple),
             tooltip: LocalizationService.translate('keys_title'),
