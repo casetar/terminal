@@ -55,6 +55,13 @@ class KeyStorageService {
     await _write('pwd_$hostId', password);
   }
 
+  /// Store non-secret security preferences in the platform secure store
+  /// where available (Android/iOS), with the existing desktop fallback.
+  static Future<String?> readSetting(String key) => _read('setting_$key');
+
+  static Future<void> writeSetting(String key, String value) =>
+      _write('setting_$key', value);
+
   static Future<String?> getPassword(String hostId) async {
     return _read('pwd_$hostId');
   }
