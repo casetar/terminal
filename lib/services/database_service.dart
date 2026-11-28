@@ -67,6 +67,13 @@ class DatabaseService {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE hosts ADD COLUMN proxy_jump TEXT');
           await db.execute('ALTER TABLE hosts ADD COLUMN identity_file TEXT');
+          // Remove the legacy sample connection that referenced a private key
+          // which is no longer shipped with the application.
+          await db.delete(
+            'hosts',
+            where: 'host = ? AND key_id = ?',
+            whereArgs: ['0i2.ru', 'default_rsa_savun'],
+          );
         }
       },
       onCreate: (db, v) async {
