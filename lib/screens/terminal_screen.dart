@@ -746,7 +746,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
                     const SizedBox(height: 8),
                     Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
                       for (final key in ['Ctrl+C', 'Ctrl+D', 'Ctrl+Z', 'Ctrl+L', 'Ctrl+A', 'Ctrl+E', 'Ctrl+R', 'Home', 'End', 'PgUp', 'PgDn', 'Alt'])
-                        ActionChip(label: Text(key, style: const TextStyle(fontSize: 11)), backgroundColor: AppTheme.bg, side: BorderSide(color: AppTheme.border), onPressed: () { if (key.startsWith('Ctrl+')) { _sendControl(key.substring(5)); } else { _sendInput({'Home': '\\x1b[H', 'End': '\\x1b[F', 'PgUp': '\\x1b[5~', 'PgDn': '\\x1b[6~', 'Alt': '\\x1b'}[key]!); } }),
+                        ActionChip(label: Text(key, style: const TextStyle(fontSize: 11)), backgroundColor: AppTheme.bg, side: BorderSide(color: AppTheme.border), onPressed: () { if (key.startsWith('Ctrl+')) { _sendControl(key.substring(5)); } else { _sendInput({'Home': '\x1b[H', 'End': '\x1b[F', 'PgUp': '\x1b[5~', 'PgDn': '\x1b[6~', 'Alt': '\x1b'}[key]!); } }),
                     ]),
                   ],
                   // Длинное поле ввода команды во всю ширину
@@ -915,8 +915,8 @@ class _ArrowBtn extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 40,
-          height: 36,
+          width: 44,
+          height: 44,
           decoration: BoxDecoration(
             color: AppTheme.accent.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(8),
