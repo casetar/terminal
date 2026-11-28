@@ -85,32 +85,42 @@ class _TerminalScreenState extends State<TerminalScreen> {
   Future<bool> _initializeSpeech() async {
     try {
       // macOS permission prompts are handled by speech_to_text itself.
+      // iOS requires both microphone and speech-recognition permissions.
       if (!Platform.isMacOS) {
-        var micStatus = await Permission.microphone.status;
-        if (!micStatus.isGranted) {
-          micStatus = await Permission.microphone.request();
-        }
-        if (!micStatus.isGranted) {
-          debugPrint('Microphone permission denied: $micStatus');
-          if (mounted) {
-            final permanentlyDenied = micStatus.isPermanentlyDenied ||
-                micStatus.isRestricted;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(permanentlyDenied
-                    ? 'Enable microphone permission in system settings.'
-                    : 'Microphone permission is required for voice input.'),
-                action: permanentlyDenied
-                    ? SnackBarAction(
-                        label: 'Settings',
-                        onPressed: openAppSettings,
-                      )
-                    : null,
-              ),
-            );
-            setState(() => _speechAvailable = false);
+        final permissions = <Permission>[
+          Permission.microphone,
+          if (Platform.isIOS) Permission.speech,
+        ];
+        for (final permission in permissions) {
+          var status = await permission.status;
+          if (!status.isGranted) {
+            status = await permission.request();
           }
-          return false;
+          if (!status.isGranted) {
+            debugPrint('Speech permission denied ($permission): $status');
+            if (mounted) {
+              final permanentlyDenied =
+                  status.isPermanentlyDenied || status.isRestricted;
+              final permissionName = permission == Permission.speech
+                  ? 'Speech recognition'
+                  : 'Microphone';
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(permanentlyDenied
+                      ? 'Enable $permissionName permission in system settings.'
+                      : '$permissionName permission is required for voice input.'),
+                  action: permanentlyDenied
+                      ? SnackBarAction(
+                          label: 'Settings',
+                          onPressed: openAppSettings,
+                        )
+                      : null,
+                ),
+              );
+              setState(() => _speechAvailable = false);
+            }
+            return false;
+          }
         }
       }
 
@@ -517,10 +527,22 @@ class _TerminalScreenState extends State<TerminalScreen> {
   Future<void> _toggleVoice() async {
     _inputFocus.unfocus();
     if (_isListening) {
-      await _speech.stop();
-      if (mounted) setState(() => _isListening = false);
-      // Keep the transcript in the input field for review before sending.
-      if (mounted) _inputFocus.requestFocus();
+      try {
+        await _speech.stop();
+      } catch (e) {
+        debugPrint('Speech stop failed: $e');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not stop voice input: $e')),
+          );
+        }
+      } finally {
+        if (mounted) {
+          setState(() => _isListening = false);
+          // Keep the transcript in the input field for review before sending.
+          _inputFocus.requestFocus();
+        }
+      }
       return;
     }
     await _startVoice();
