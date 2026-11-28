@@ -18,6 +18,7 @@ import '../services/ssh_session_manager.dart';
 import '../services/ssh_agent_service.dart';
 import 'sftp_screen.dart';
 import 'ssh_tunnels_screen.dart';
+import 'server_monitor_screen.dart';
 
 class TerminalScreen extends StatefulWidget {
   final SshHost host;
@@ -62,6 +63,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
   bool _autoTmux = false;
   bool _useMosh = false;
   bool _forwardAgent = false;
+  bool _autoReconnect = false;
+  Timer? _reconnectTimer;
+  int _reconnectAttempts = 0;
   final _searchController = TextEditingController();
   int _searchIndex = 0;
   bool _searchCaseSensitive = false;
@@ -92,6 +96,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
   String get _agentForwardPreferenceKey =>
       'terminal_agent_forward_${widget.host.id ?? widget.host.host}';
 
+  String get _autoReconnectPreferenceKey =>
+      'terminal_auto_reconnect_${widget.host.id ?? widget.host.host}';
+
   Future<void> _loadTerminalPreferences() async {
     final saved = await SimpleStorageService.read(_fontSizePreferenceKey);
     final savedTheme = await SimpleStorageService.read(
@@ -101,6 +108,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final savedMosh = await SimpleStorageService.read(_moshPreferenceKey);
     final savedAgentForward =
         await SimpleStorageService.read(_agentForwardPreferenceKey);
+    final savedAutoReconnect =
+        await SimpleStorageService.read(_autoReconnectPreferenceKey);
     final value = double.tryParse(saved ?? '');
     if (mounted) {
       setState(() {
@@ -111,6 +120,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         _autoTmux = savedTmux == 'true';
         _useMosh = savedMosh == 'true';
         _forwardAgent = savedAgentForward == 'true';
+        _autoReconnect = savedAutoReconnect == 'true';
       });
     }
   }
@@ -351,6 +361,17 @@ class _TerminalScreenState extends State<TerminalScreen> {
     return true;
   }
 
+  void _scheduleReconnect() {
+    if (!_autoReconnect || !mounted || _connected || _connecting || _reconnectTimer != null) return;
+    final seconds = (1 << _reconnectAttempts.clamp(0, 5)).clamp(2, 30);
+    _reconnectAttempts++;
+    setState(() => _statusMsg = 'Reconnecting in ${seconds}s…');
+    _reconnectTimer = Timer(Duration(seconds: seconds), () {
+      _reconnectTimer = null;
+      if (mounted && !_connected && !_connecting) _connect();
+    });
+  }
+
   Future<void> _connect() async {
     if (!mounted || _connecting || _connected) return;
     _connecting = true;
@@ -495,6 +516,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
             ? '\x1b[32m✓ Mosh connected over UDP!\x1b[0m\r\n\r\n'
             : '\x1b[32m✓ ${LocalizationService.translate('connected')}!\x1b[0m\r\n\r\n',
       );
+      _reconnectTimer?.cancel();
+      _reconnectTimer = null;
+      _reconnectAttempts = 0;
       setState(() {
         _connected = true;
         _loading = false;
@@ -540,6 +564,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
               _loading = false;
               _statusMsg = 'Mosh disconnected';
             });
+            _scheduleReconnect();
           }
         });
       } else {
@@ -583,6 +608,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
             _loading = false;
             _statusMsg = LocalizationService.translate('disconnected');
           });
+          _scheduleReconnect();
         }
       });
 
@@ -601,6 +627,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
             _loading = false;
             _statusMsg = LocalizationService.translate('disconnected');
           });
+          _scheduleReconnect();
         }
       });
     } catch (e) {
@@ -618,12 +645,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
         _connected = false;
         _statusMsg = LocalizationService.translate('error');
       });
+      _scheduleReconnect();
     } finally {
       _connecting = false;
     }
   }
 
   void _disconnect() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     if (widget.host.id != null) {
       SshSessionManager.removeSession(widget.host.id!);
     } else {
@@ -760,6 +790,23 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   setState(() => _terminalTheme = value);
                   setSheetState(() {});
                   _saveTerminalTheme(value);
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Reconnect automatically', style: TextStyle(color: AppTheme.textPrimary)),
+                subtitle: const Text('Retry a dropped connection with an increasing delay. Reconnecting starts a new shell; use tmux to preserve remote processes.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
+                value: _autoReconnect,
+                onChanged: (value) async {
+                  setState(() => _autoReconnect = value);
+                  await SimpleStorageService.write(_autoReconnectPreferenceKey, value.toString());
+                  if (!value) {
+                    _reconnectTimer?.cancel();
+                    _reconnectTimer = null;
+                  } else if (!_connected && !_loading) {
+                    _scheduleReconnect();
+                  }
+                  setSheetState(() {});
                 },
               ),
               SwitchListTile(
@@ -1018,6 +1065,21 @@ class _TerminalScreenState extends State<TerminalScreen> {
           ),
           if (!_connected && !_loading)
             IconButton(icon: const Icon(Icons.refresh, color: AppTheme.accent), tooltip: 'Reconnect', onPressed: _connect),
+          IconButton(
+            icon: const Icon(Icons.monitor_heart_outlined, color: AppTheme.accentGreen),
+            tooltip: 'Server status',
+            onPressed: _connected && _client != null
+                ? () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ServerMonitorScreen(
+                          client: _client!,
+                          hostLabel: widget.host.label,
+                        ),
+                      ),
+                    )
+                : null,
+          ),
           IconButton(
             icon: const Icon(Icons.folder, color: AppTheme.accentPurple),
             tooltip: 'SFTP',
