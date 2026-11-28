@@ -261,7 +261,9 @@ class _HomeScreenState extends State<HomeScreen> {
         }
 
         String? identityFile = entry.identityFile;
-        if (identityFile != null && !File(identityFile).isAbsolute) {
+        if (identityFile != null &&
+            !identityFile.startsWith('/') &&
+            !RegExp(r'^[A-Za-z]:[\\/]').hasMatch(identityFile)) {
           if (identityFile.startsWith('~/')) {
             final home = Platform.environment['HOME'];
             if (home != null) {
