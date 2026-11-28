@@ -94,7 +94,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
       final existing = await DatabaseService.getHosts();
       final existingKeys = existing
-          .map((host) => '${host.host.toLowerCase()}: ${host.port}:${host.username.toLowerCase()}')
+          .map((host) => '${host.host.toLowerCase()}:${host.port}:${host.username.toLowerCase()}')
           .toSet();
       var imported = 0;
       var skipped = 0;
