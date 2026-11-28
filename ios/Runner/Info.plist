@@ -67,6 +67,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 
+	<key>NSFaceIDUsageDescription</key>
+	<string>Savun uses Face ID to protect saved SSH connections and active terminal sessions.</string>
+
 	<!-- Microphone — voice input for SSH commands -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Savun uses the microphone for voice input of SSH commands.</string>
