@@ -435,6 +435,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     SshHost host, {
     Set<int> visited = const {},
     bool forwardAgent = false,
+    SSHSocket? socketOverride,
+    bool ignoreProxyJump = false,
   }) async {
     final nextVisited = {...visited};
     if (host.id != null) {
@@ -447,20 +449,52 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
 
     SSHSocket socket;
-    if (host.proxyJump != null && host.proxyJump!.trim().isNotEmpty) {
-      final jumpHost = await _resolveJumpHost(host.proxyJump!);
-      final upstream = await _createClientForHost(
-        jumpHost,
-        visited: nextVisited,
-      );
+    if (socketOverride != null) {
+      socket = socketOverride;
+    } else if (!ignoreProxyJump &&
+        host.proxyJump != null && host.proxyJump!.trim().isNotEmpty) {
+      final jumpSpecs = host.proxyJump!
+          .split(',')
+          .map((item) => item.trim())
+          .where((item) => item.isNotEmpty)
+          .toList();
+      if (jumpSpecs.isEmpty) throw StateError('ProxyJump is empty.');
+      SSHClient? upstream;
+      final chainVisited = {...nextVisited};
       try {
-        await upstream.authenticated.timeout(const Duration(seconds: 30));
+        for (final jumpSpec in jumpSpecs) {
+          final jumpHost = await _resolveJumpHost(jumpSpec);
+          if (jumpHost.id != null && chainVisited.contains(jumpHost.id)) {
+            throw StateError('ProxyJump cycle detected at "\${jumpHost.label}".');
+          }
+          if (upstream == null) {
+            upstream = await _createClientForHost(
+              jumpHost,
+              visited: chainVisited,
+            );
+          } else {
+            await upstream.authenticated.timeout(const Duration(seconds: 30));
+            final jumpSocket = await upstream
+                .forwardLocal(jumpHost.host, jumpHost.port)
+                .timeout(const Duration(seconds: 15));
+            final nextClient = await _createClientForHost(
+              jumpHost,
+              visited: chainVisited,
+              socketOverride: jumpSocket,
+              ignoreProxyJump: true,
+            );
+            _jumpClients.add(upstream);
+            upstream = nextClient;
+          }
+          if (jumpHost.id != null) chainVisited.add(jumpHost.id!);
+        }
+        await upstream!.authenticated.timeout(const Duration(seconds: 30));
         socket = await upstream
             .forwardLocal(host.host, host.port)
             .timeout(const Duration(seconds: 15));
         _jumpClients.add(upstream);
       } catch (_) {
-        await upstream.close();
+        await upstream?.close();
         rethrow;
       }
     } else {
