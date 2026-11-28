@@ -11,6 +11,7 @@ import '../services/database_service.dart';
 import '../services/localization_service.dart';
 import '../services/ssh_session_manager.dart';
 import '../services/key_storage_service.dart';
+import '../services/ssh_config_parser.dart';
 import '../widgets/app_lock_gate.dart';
 import 'terminal_screen.dart';
 import 'keys_screen.dart';
@@ -230,83 +231,71 @@ class _HomeScreenState extends State<HomeScreen> {
       final raw = file.bytes != null
           ? utf8.decode(file.bytes!, allowMalformed: true)
           : await File(file.path!).readAsString();
-
-      final entries = <Map<String, String>>[];
-      Map<String, String>? current;
-      void finishBlock() {
-        if (current == null) return;
-        final aliases = (current['_aliases'] ?? '').split(RegExp(r'\s+'));
-        for (final alias in aliases) {
-          if (alias.isEmpty || alias.contains('*') || alias.contains('?') || alias.startsWith('!')) continue;
-          entries.add({
-            'alias': alias,
-            'host': current['hostname'] ?? alias,
-            'user': current['user'] ?? Platform.environment['USER'] ?? Platform.environment['USERNAME'] ?? 'root',
-            'port': current['port'] ?? '22',
-          });
-        }
-      }
-
-      for (final rawLine in const LineSplitter().convert(raw)) {
-        final line = rawLine.trim();
-        if (line.isEmpty || line.startsWith('#')) continue;
-        final parts = line.split(RegExp(r'\s+'));
-        if (parts.length < 2) continue;
-        final key = parts.first.toLowerCase();
-        final value = line.substring(line.indexOf(parts.first) + parts.first.length).trim();
-        if (key == 'host') {
-          finishBlock();
-          current = {'_aliases': value};
-        } else if (current != null && ['hostname', 'user', 'port'].contains(key)) {
-          var cleaned = value;
-          final commentAt = cleaned.indexOf(' #');
-          if (commentAt >= 0) cleaned = cleaned.substring(0, commentAt).trim();
-          if (cleaned.length >= 2 &&
-              ((cleaned.startsWith('"') && cleaned.endsWith('"')) ||
-               (cleaned.startsWith("'") && cleaned.endsWith("'")))) {
-            cleaned = cleaned.substring(1, cleaned.length - 1);
-          }
-          current[key] = cleaned;
-        }
-      }
-      finishBlock();
+      final parsed = SshConfigParser.parse(
+        raw,
+        defaultUsername: Platform.environment['USER'] ??
+            Platform.environment['USERNAME'],
+      );
 
       final existing = await DatabaseService.getHosts();
       final existingKeys = existing
-          .map((host) => host.host.toLowerCase() + ':' + host.port.toString() + ':' + host.username.toLowerCase())
+          .map((host) => host.host.toLowerCase() + ':' +
+              host.port.toString() + ':' + host.username.toLowerCase())
           .toSet();
+      final configDirectory = file.path == null
+          ? null
+          : File(file.path!).parent.path;
       var imported = 0;
       var skipped = 0;
-      for (final entry in entries) {
-        final port = int.tryParse(entry['port'] ?? '');
-        final hostName = entry['host'] ?? '';
-        final username = entry['user'] ?? '';
-        final alias = entry['alias'] ?? hostName;
-        if (hostName.isEmpty || username.isEmpty || port == null || port < 1 || port > 65535) {
+      for (final entry in parsed.entries) {
+        final username = entry.username ?? '';
+        if (entry.host.isEmpty || username.isEmpty) {
           skipped++;
           continue;
         }
-        final key = hostName.toLowerCase() + ':' + port.toString() + ':' + username.toLowerCase();
+        final key = entry.host.toLowerCase() + ':' +
+            entry.port.toString() + ':' + username.toLowerCase();
         if (existingKeys.contains(key)) {
           skipped++;
           continue;
         }
+
+        String? identityFile = entry.identityFile;
+        if (identityFile != null && !File(identityFile).isAbsolute) {
+          if (identityFile.startsWith('~/')) {
+            final home = Platform.environment['HOME'];
+            if (home != null) {
+              identityFile = home + Platform.pathSeparator +
+                  identityFile.substring(2);
+            }
+          } else if (configDirectory != null) {
+            identityFile = configDirectory + Platform.pathSeparator + identityFile;
+          }
+        }
+        final hasLocalIdentity = identityFile != null &&
+            await File(identityFile).exists();
         await DatabaseService.insertHost(SshHost(
-          label: alias,
-          host: hostName,
-          port: port,
+          label: entry.alias,
+          host: entry.host,
+          port: entry.port,
           username: username,
-          authType: 'password',
+          authType: hasLocalIdentity ? 'key' : 'password',
+          identityFile: identityFile,
+          proxyJump: entry.proxyJump,
         ));
         existingKeys.add(key);
         imported++;
       }
       await _loadHosts();
       if (mounted) {
+        final warnings = parsed.warnings.isEmpty
+            ? ''
+            : ' Notes: ' + parsed.warnings.join(' ');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(
-            'SSH config: imported ' + imported.toString() + ' host(s), skipped ' +
-            skipped.toString() + ' duplicate/unsupported entries. Select authentication for each imported host.',
+            'SSH config: imported ' + imported.toString() +
+            ' host(s), skipped ' + skipped.toString() +
+            ' duplicate/unsupported entries.' + warnings,
           )),
         );
       }
@@ -318,6 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     }
   }
+
 
   Future<void> _deleteHost(SshHost host) async {
     final confirm = await showDialog<bool>(
