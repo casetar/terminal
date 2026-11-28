@@ -39,6 +39,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
   late final stt.SpeechToText _speech;
   bool _speechAvailable = false;
   bool _isListening = false;
+  bool _speechInitializationAttempted = false;
+  Future<bool>? _speechInitFuture;
+  String? _speechLocaleId;
   String _voiceBuffer = '';
 
   // Arrow keys overlay (shown after Escape)
@@ -56,50 +59,119 @@ class _TerminalScreenState extends State<TerminalScreen> {
   @override
   void initState() {
     super.initState();
+    _speech = stt.SpeechToText();
     _initSpeech();
     _initSession();
   }
 
   Future<void> _initSpeech() async {
-    _speech = stt.SpeechToText();
+    await _ensureSpeechReady();
+  }
 
-    // On macOS, permission_handler doesn't integrate with the sandbox —
-    // speech_to_text handles the system permission dialog itself.
-    // On Android/iOS we still use permission_handler.
-    final bool micGranted;
-    if (!Platform.isMacOS) {
-      micGranted = await Permission.microphone.request().isGranted;
-    } else {
-      micGranted = true; // macOS: let speech_to_text trigger the system prompt
+  Future<bool> _ensureSpeechReady() async {
+    if (_speechAvailable) return true;
+    final pending = _speechInitFuture;
+    if (pending != null) return pending;
+
+    final future = _initializeSpeech();
+    _speechInitFuture = future;
+    try {
+      return await future;
+    } finally {
+      _speechInitFuture = null;
     }
+  }
 
-    if (!micGranted) {
-      debugPrint('Microphone permission denied');
+  Future<bool> _initializeSpeech() async {
+    try {
+      // macOS permission prompts are handled by speech_to_text itself.
+      if (!Platform.isMacOS) {
+        var micStatus = await Permission.microphone.status;
+        if (!micStatus.isGranted) {
+          micStatus = await Permission.microphone.request();
+        }
+        if (!micStatus.isGranted) {
+          debugPrint('Microphone permission denied: $micStatus');
+          if (mounted) {
+            final permanentlyDenied = micStatus.isPermanentlyDenied ||
+                micStatus.isRestricted;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(permanentlyDenied
+                    ? 'Enable microphone permission in system settings.'
+                    : 'Microphone permission is required for voice input.'),
+                action: permanentlyDenied
+                    ? SnackBarAction(
+                        label: 'Settings',
+                        onPressed: openAppSettings,
+                      )
+                    : null,
+              ),
+            );
+            setState(() => _speechAvailable = false);
+          }
+          return false;
+        }
+      }
+
+      // initialize() is a one-time operation for this SpeechToText instance.
+      if (_speechInitializationAttempted) return _speechAvailable;
+      _speechInitializationAttempted = true;
+
+      final available = await _speech.initialize(
+        onError: (error) {
+          debugPrint('Speech error: ${error.errorMsg}');
+          if (mounted) {
+            setState(() => _isListening = false);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Voice input error: ${error.errorMsg}')),
+            );
+          }
+        },
+        onStatus: (status) {
+          debugPrint('Speech status: $status');
+          if (mounted && (status == 'done' || status == 'notListening')) {
+            setState(() => _isListening = false);
+          }
+        },
+      );
+
+      _speechAvailable = available;
+      if (available) {
+        try {
+          final locales = await _speech.locales();
+          final systemLocale = await _speech.systemLocale();
+          final requestedLocale =
+              LocalizationService.language.value == 'ru' ? 'ru-RU' : 'en-US';
+          final localeIds = locales.map((locale) => locale.localeId).toSet();
+          if (localeIds.contains(requestedLocale)) {
+            _speechLocaleId = requestedLocale;
+          } else if (systemLocale != null &&
+              localeIds.contains(systemLocale.localeId)) {
+            _speechLocaleId = systemLocale.localeId;
+          } else if (locales.isNotEmpty) {
+            _speechLocaleId = locales.first.localeId;
+          }
+        } catch (e) {
+          // A null locale lets the platform use its configured default.
+          debugPrint('Could not enumerate speech locales: $e');
+          _speechLocaleId = null;
+        }
+      }
+
+      if (mounted) setState(() => _speechAvailable = available);
+      return available;
+    } catch (e) {
+      debugPrint('Speech initialization failed: $e');
       _speechAvailable = false;
-      if (mounted) setState(() {});
-      return;
+      if (mounted) {
+        setState(() => _isListening = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Speech recognition initialization failed: $e')),
+        );
+      }
+      return false;
     }
-
-    _speechAvailable = await _speech.initialize(
-      onError: (error) {
-        debugPrint('Speech error: ${error.errorMsg}');
-        if (mounted) {
-          setState(() => _isListening = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Voice input error: ${error.errorMsg}')),
-          );
-        }
-      },
-      onStatus: (status) {
-        debugPrint('Speech status: $status');
-        // The platform may stop listening automatically after silence or timeout.
-        if (mounted && (status == 'done' || status == 'notListening')) {
-          setState(() => _isListening = false);
-        }
-      },
-    );
-
-    if (mounted) setState(() {});
   }
 
   void _initSession() {
@@ -456,70 +528,29 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _startVoice() async {
-    // permission_handler does not reliably expose microphone permission on macOS.
-    // speech_to_text.initialize() handles the native permission prompt there.
-    if (!Platform.isMacOS) {
-      final micStatus = await Permission.microphone.status;
-      if (!micStatus.isGranted) {
-        final result = await Permission.microphone.request();
-        if (!result.isGranted) {
-          debugPrint("Microphone permission not granted");
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Microphone permission is required for voice input.')),
-            );
-          }
-          return;
-        }
-      }
-    }
-
-    // Retry initialization when the user previously denied a permission.
-    if (!_speechAvailable) {
-      try {
-        _speechAvailable = await _speech.initialize(
-          onError: (error) {
-            debugPrint('Speech error: ${error.errorMsg}');
-            if (mounted) {
-              setState(() => _isListening = false);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Voice input error: ${error.errorMsg}')),
-              );
-            }
-          },
-          onStatus: (status) {
-            debugPrint('Speech status: $status');
-            if (mounted && (status == 'done' || status == 'notListening')) {
-              setState(() => _isListening = false);
-            }
-          },
-        );
-      } catch (e) {
-        debugPrint('Speech initialization failed: $e');
-        _speechAvailable = false;
-      }
-      if (!mounted) return;
-      setState(() {});
-      if (!_speechAvailable) {
+    final ready = await _ensureSpeechReady();
+    if (!mounted || !ready) {
+      if (mounted && !_speechInitializationAttempted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Speech recognition is unavailable. Check microphone and speech permissions.')),
+          const SnackBar(content: Text('Microphone permission is required for voice input.')),
         );
-        return;
+      } else if (mounted && !_speechAvailable) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Speech recognition is unavailable on this device.')),
+        );
       }
+      return;
     }
-
-    if (_speech.isListening) {
-      await _speech.cancel();
-    }
-
-    _voiceBuffer = _inputController.text.trim();
-    if (!mounted) return;
-    setState(() => _isListening = true);
-
-    final languageCode =
-        LocalizationService.language.value == 'ru' ? 'ru-RU' : 'en-US';
 
     try {
+      if (_speech.isListening) {
+        await _speech.cancel();
+      }
+
+      _voiceBuffer = _inputController.text.trim();
+      if (!mounted) return;
+      setState(() => _isListening = true);
+
       await _speech.listen(
         onResult: (result) {
           final recognized = result.recognizedWords.trim();
@@ -538,16 +569,24 @@ class _TerminalScreenState extends State<TerminalScreen> {
           }
         },
         listenOptions: stt.SpeechListenOptions(
-          localeId: languageCode,
-          listenFor: const Duration(minutes: 5),
+          localeId: _speechLocaleId,
+          // iOS speech recognition sessions are limited to about one minute.
+          listenFor: Platform.isIOS
+              ? const Duration(seconds: 55)
+              : const Duration(minutes: 5),
           pauseFor: const Duration(seconds: 5),
           partialResults: true,
           cancelOnError: false,
         ),
       );
     } catch (e) {
-      debugPrint("Speech exception: $e");
-      if (mounted) setState(() => _isListening = false);
+      debugPrint('Speech listen failed: $e');
+      if (mounted) {
+        setState(() => _isListening = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not start voice input: $e')),
+        );
+      }
     }
   }
 
