@@ -235,14 +235,14 @@ class _HomeScreenState extends State<HomeScreen> {
       Map<String, String>? current;
       void finishBlock() {
         if (current == null) return;
-        final aliases = (current!['_aliases'] ?? '').split(RegExp(r'\s+'));
+        final aliases = (current['_aliases'] ?? '').split(RegExp(r'\s+'));
         for (final alias in aliases) {
           if (alias.isEmpty || alias.contains('*') || alias.contains('?') || alias.startsWith('!')) continue;
           entries.add({
             'alias': alias,
-            'host': current!['hostname'] ?? alias,
-            'user': current!['user'] ?? Platform.environment['USER'] ?? Platform.environment['USERNAME'] ?? 'root',
-            'port': current!['port'] ?? '22',
+            'host': current['hostname'] ?? alias,
+            'user': current['user'] ?? Platform.environment['USER'] ?? Platform.environment['USERNAME'] ?? 'root',
+            'port': current['port'] ?? '22',
           });
         }
       }
@@ -266,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
                (cleaned.startsWith("'") && cleaned.endsWith("'")))) {
             cleaned = cleaned.substring(1, cleaned.length - 1);
           }
-          current![key] = cleaned;
+          current[key] = cleaned;
         }
       }
       finishBlock();
@@ -374,10 +374,12 @@ class _HomeScreenState extends State<HomeScreen> {
             onSelected: (value) {
               if (value == 'import') _importHosts();
               if (value == 'export') _exportHosts();
+              if (value == 'ssh_config') _importSshConfig();
             },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'import', child: Text('Import hosts (JSON)')),
               PopupMenuItem(value: 'export', child: Text('Export hosts (JSON)')),
+              PopupMenuItem(value: 'ssh_config', child: Text('Import OpenSSH config')),
             ],
           ),
           if (!Platform.isLinux)
