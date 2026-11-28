@@ -300,7 +300,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     } else {
       // Discard broken session if any
       if (widget.host.id != null) {
-        SshSessionManager.removeSessionOnly(widget.host.id!);
+        SshSessionManager.removeSession(widget.host.id!);
       }
       terminal = Terminal(maxLines: 10000);
       terminalController = TerminalController();
