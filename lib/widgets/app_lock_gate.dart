@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 
-import '../services/simple_storage_service.dart';
+import '../services/key_storage_service.dart';
 import '../theme/app_theme.dart';
 
 /// App-wide privacy gate. It wraps the Navigator so terminal, SFTP and key
@@ -17,7 +17,7 @@ class AppLockGate extends StatefulWidget {
   static bool get isEnabled => enabled.value;
 
   static Future<void> setEnabled(bool value) async {
-    await SimpleStorageService.write(_preferenceKey, value.toString());
+    await KeyStorageService.writeSetting(_preferenceKey, value.toString());
     enabled.value = value;
   }
 
@@ -43,7 +43,7 @@ class _AppLockGateState extends State<AppLockGate>
 
   Future<void> _loadPreference() async {
     final enabled =
-        await SimpleStorageService.read(AppLockGate._preferenceKey) == 'true';
+        await KeyStorageService.readSetting(AppLockGate._preferenceKey) == 'true';
     AppLockGate.enabled.value = enabled;
     if (!mounted) return;
     setState(() {
