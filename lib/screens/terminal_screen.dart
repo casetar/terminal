@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:xterm/xterm.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -287,6 +288,46 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
+  Future<bool> _verifyHostKey(String type, Uint8List fingerprint) async {
+    final fingerprintText = utf8.decode(fingerprint, allowMalformed: true);
+    final preferenceKey =
+        'ssh_hostkey_${widget.host.host.toLowerCase()}_${widget.host.port}';
+    final knownFingerprint = await SimpleStorageService.read(preferenceKey);
+    if (knownFingerprint == fingerprintText) return true;
+    if (!mounted) return false;
+
+    final isChanged = knownFingerprint != null;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppTheme.surface,
+        title: Text(
+          isChanged ? 'SSH host key changed' : 'Trust SSH host?',
+          style: const TextStyle(color: AppTheme.textPrimary),
+        ),
+        content: SelectableText(
+          '${widget.host.host}:${widget.host.port}\n$type\n$fingerprintText\n\n'
+          '${isChanged ? 'The saved fingerprint does not match. This can indicate a server reinstall or a man-in-the-middle attack.' : 'Verify this fingerprint with the server administrator before trusting it.'}',
+          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Reject'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(isChanged ? 'Trust new key' : 'Trust host'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true) return false;
+    await SimpleStorageService.write(preferenceKey, fingerprintText);
+    return true;
+  }
+
   Future<void> _connect() async {
     if (!mounted || _connecting || _connected) return;
     _connecting = true;
@@ -318,6 +359,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         client = SSHClient(
           await SSHSocket.connect(widget.host.host, widget.host.port),
           username: widget.host.username,
+          onVerifyHostKey: _verifyHostKey,
           identities: [
             ...SSHKeyPair.fromPem(pem!, pass),
           ],
@@ -329,6 +371,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         client = SSHClient(
           await SSHSocket.connect(widget.host.host, widget.host.port),
           username: widget.host.username,
+          onVerifyHostKey: _verifyHostKey,
           onPasswordRequest: () => password ?? '',
           onUserInfoRequest: (request) =>
               request.prompts.map((p) => password ?? '').toList(),
