@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../services/database_service.dart';
 import '../services/key_storage_service.dart';
 import '../services/ssh_session_manager.dart';
+import '../services/simple_storage_service.dart';
 import 'text_editor_screen.dart';
 
 class SftpScreen extends StatefulWidget {
@@ -40,6 +41,34 @@ class _SftpScreenState extends State<SftpScreen> {
     _initSftp();
   }
 
+  Future<bool> _verifyHostKey(String type, Uint8List fingerprint) async {
+    final value = utf8.decode(fingerprint, allowMalformed: true);
+    final key = 'ssh_hostkey_${widget.host.host.toLowerCase()}_${widget.host.port}';
+    final known = await SimpleStorageService.read(key);
+    if (known == value) return true;
+    if (!mounted) return false;
+    final changed = known != null;
+    final accepted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppTheme.surface,
+        title: Text(changed ? 'SSH host key changed' : 'Trust SSH host?'),
+        content: SelectableText(
+          '${widget.host.host}:${widget.host.port}\n$type\n$value\n\n'
+          '${changed ? 'The saved fingerprint differs. Verify the new key before accepting it.' : 'Verify this fingerprint with the server administrator.'}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Reject')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(changed ? 'Trust new key' : 'Trust host')),
+        ],
+      ),
+    );
+    if (accepted != true) return false;
+    await SimpleStorageService.write(key, value);
+    return true;
+  }
+
   Future<void> _initSftp() async {
     try {
       final existing = widget.host.id != null
@@ -55,6 +84,7 @@ class _SftpScreenState extends State<SftpScreen> {
           _client = SSHClient(
             await SSHSocket.connect(widget.host.host, widget.host.port),
             username: widget.host.username,
+            onVerifyHostKey: _verifyHostKey,
             identities: [
               ...SSHKeyPair.fromPem(pem!, pass),
             ],
@@ -64,6 +94,7 @@ class _SftpScreenState extends State<SftpScreen> {
           _client = SSHClient(
             await SSHSocket.connect(widget.host.host, widget.host.port),
             username: widget.host.username,
+            onVerifyHostKey: _verifyHostKey,
             onPasswordRequest: () => password ?? '',
             onUserInfoRequest: (request) =>
                 request.prompts.map((p) => password ?? '').toList(),
