@@ -456,8 +456,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
   }
 
   Future<void> _startVoice() async {
-    if (!_speechAvailable) return;
-
     // permission_handler does not reliably expose microphone permission on macOS.
     // speech_to_text.initialize() handles the native permission prompt there.
     if (!Platform.isMacOS) {
@@ -473,6 +471,40 @@ class _TerminalScreenState extends State<TerminalScreen> {
           }
           return;
         }
+      }
+    }
+
+    // Retry initialization when the user previously denied a permission.
+    if (!_speechAvailable) {
+      try {
+        _speechAvailable = await _speech.initialize(
+          onError: (error) {
+            debugPrint('Speech error: ${error.errorMsg}');
+            if (mounted) {
+              setState(() => _isListening = false);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Voice input error: ${error.errorMsg}')),
+              );
+            }
+          },
+          onStatus: (status) {
+            debugPrint('Speech status: $status');
+            if (mounted && (status == 'done' || status == 'notListening')) {
+              setState(() => _isListening = false);
+            }
+          },
+        );
+      } catch (e) {
+        debugPrint('Speech initialization failed: $e');
+        _speechAvailable = false;
+      }
+      if (!mounted) return;
+      setState(() {});
+      if (!_speechAvailable) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Speech recognition is unavailable. Check microphone and speech permissions.')),
+        );
+        return;
       }
     }
 
