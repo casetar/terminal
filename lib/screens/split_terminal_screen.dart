@@ -100,7 +100,7 @@ class _SplitTerminalScreenState extends State<SplitTerminalScreen> {
               Icon(
                 session != null && !closed ? Icons.circle : Icons.circle_outlined,
                 size: 8,
-                color: session != null && !session.isClosed ? AppTheme.accentGreen : AppTheme.danger,
+                color: session != null && !closed ? AppTheme.accentGreen : AppTheme.danger,
               ),
             ],
           ),
@@ -157,9 +157,9 @@ class _SplitTerminalScreenState extends State<SplitTerminalScreen> {
                     }
                     return Column(
                       children: [
-                        Expanded(child: _pane('SHELL 1', _left, _leftController, _leftSession)),
+                        Expanded(child: _pane('SHELL 1', _left, _leftController, _leftSession, _leftClosed)),
                         const Divider(height: 1, color: AppTheme.border),
-                        Expanded(child: _pane('SHELL 2', _right, _rightController, _rightSession)),
+                        Expanded(child: _pane('SHELL 2', _right, _rightController, _rightSession, _rightClosed)),
                       ],
                     );
                   },
