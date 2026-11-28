@@ -982,6 +982,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   @override
   void dispose() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     if (widget.host.id == null) {
       _session?.close();
       _moshSession?.close();
