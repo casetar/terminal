@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../services/database_service.dart';
 import '../services/key_storage_service.dart';
 import '../services/localization_service.dart';
+import '../services/simple_storage_service.dart';
 import '../services/ssh_session_manager.dart';
 import 'sftp_screen.dart';
 
@@ -61,7 +62,23 @@ class _TerminalScreenState extends State<TerminalScreen> {
     super.initState();
     _speech = stt.SpeechToText();
     // Speech permissions are requested only after the user taps the mic.
+    _loadTerminalPreferences();
     _initSession();
+  }
+
+  String get _fontSizePreferenceKey =>
+      'terminal_font_size_${widget.host.id ?? widget.host.host}';
+
+  Future<void> _loadTerminalPreferences() async {
+    final saved = await SimpleStorageService.read(_fontSizePreferenceKey);
+    final value = double.tryParse(saved ?? '');
+    if (mounted && value != null && value >= 10 && value <= 22) {
+      setState(() => _fontSize = value);
+    }
+  }
+
+  Future<void> _saveFontSize(double value) async {
+    await SimpleStorageService.write(_fontSizePreferenceKey, value.toString());
   }
 
   Future<bool> _ensureSpeechReady() async {
@@ -457,7 +474,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
               const Text('Terminal appearance', style: TextStyle(color: AppTheme.textPrimary, fontSize: 18, fontWeight: FontWeight.w600)),
               const SizedBox(height: 18),
               Row(children: [const Expanded(child: Text('Font size', style: TextStyle(color: AppTheme.textPrimary))), Text(_fontSize.toStringAsFixed(0), style: const TextStyle(color: AppTheme.accent))]),
-              Slider(value: _fontSize, min: 10, max: 22, divisions: 12, activeColor: AppTheme.accent, onChanged: (value) { setState(() => _fontSize = value); setSheetState(() {}); }),
+              Slider(value: _fontSize, min: 10, max: 22, divisions: 12, activeColor: AppTheme.accent, onChanged: (value) { setState(() => _fontSize = value); setSheetState(() {}); _saveFontSize(value); }),
               SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Fullscreen', style: TextStyle(color: AppTheme.textPrimary)), value: _fullscreen, onChanged: (value) { setState(() => _fullscreen = value); setSheetState(() {}); SystemChrome.setEnabledSystemUIMode(value ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge); }),
             ]),
           ),
