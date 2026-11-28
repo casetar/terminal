@@ -29,6 +29,10 @@ class _SftpScreenState extends State<SftpScreen> {
   bool _loading = true;
   String _currentPath = '.';
   String _error = '';
+  final Set<String> _selectedForDownload = {};
+  double? _transferProgress;
+  String _transferMessage = '';
+  bool _cancelTransfer = false;
 
   @override
   void initState() {
@@ -159,6 +163,72 @@ class _SftpScreenState extends State<SftpScreen> {
         });
       }
     }
+  }
+
+  Future<void> _downloadSelected() async {
+    final selected = _items
+        .where((item) => !item.attr.isDirectory && _selectedForDownload.contains(item.filename))
+        .toList();
+    if (selected.isEmpty) return;
+    final directory = await FilePicker.platform.getDirectoryPath();
+    if (directory == null || !mounted) return;
+
+    _cancelTransfer = false;
+    final totalBytes = selected.fold<int>(0, (sum, item) => sum + (item.attr.size ?? 0));
+    var completedBytes = 0;
+    setState(() {
+      _transferProgress = totalBytes > 0 ? 0 : null;
+      _transferMessage = 'Preparing ${selected.length} file(s)…';
+      _loading = false;
+    });
+    try {
+      for (final item in selected) {
+        if (_cancelTransfer) break;
+        final remoteFile = await _sftp!.open(
+          _remotePath(item.filename),
+          mode: SftpFileOpenMode.read,
+        );
+        final localFile = File(p.join(directory, p.basename(item.filename)));
+        final sink = localFile.openWrite();
+        try {
+          await for (final chunk in remoteFile.read()) {
+            if (_cancelTransfer) break;
+            sink.add(chunk);
+            completedBytes += chunk.length;
+            if (mounted && totalBytes > 0) {
+              setState(() {
+                _transferProgress = (completedBytes / totalBytes).clamp(0.0, 1.0);
+                _transferMessage = 'Downloading ${item.filename}';
+              });
+            }
+          }
+        } finally {
+          await sink.close();
+          await remoteFile.close();
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _transferProgress = null;
+        _transferMessage = '';
+        _selectedForDownload.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_cancelTransfer
+            ? 'Download cancelled'
+            : 'Downloaded ${selected.length} file(s) to $directory')),
+      );
+    } catch (e) {
+      if (mounted) setState(() {
+        _transferProgress = null;
+        _transferMessage = '';
+        _error = 'Download error: $e';
+      });
+    }
+  }
+
+  void _cancelCurrentTransfer() {
+    _cancelTransfer = true;
   }
 
   Future<void> _downloadFile(SftpName item) async {
@@ -523,6 +593,12 @@ class _SftpScreenState extends State<SftpScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (_selectedForDownload.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.download_for_offline, color: AppTheme.accentGreen),
+              tooltip: 'Download selected files',
+              onPressed: _downloadSelected,
+            ),
           IconButton(
             icon: const Icon(Icons.create_new_folder, color: AppTheme.accent),
             tooltip: 'Create folder',
@@ -548,7 +624,21 @@ class _SftpScreenState extends State<SftpScreen> {
                     ),
                   ),
                 )
-              : RefreshIndicator(
+              : Column(
+              children: [
+                if (_transferProgress != null || _transferMessage.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                    child: Row(children: [
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(_transferMessage, style: const TextStyle(color: AppTheme.textSecondary, fontSize: 12)),
+                        if (_transferProgress != null) LinearProgressIndicator(value: _transferProgress),
+                      ])),
+                      IconButton(icon: const Icon(Icons.close, color: AppTheme.danger), tooltip: 'Cancel transfer', onPressed: _cancelCurrentTransfer),
+                    ]),
+                  ),
+                Expanded(
+                  child: RefreshIndicator(
                   onRefresh: () => _loadDirectory(_currentPath),
                   color: AppTheme.accent,
                   child: ListView.builder(
@@ -557,9 +647,28 @@ class _SftpScreenState extends State<SftpScreen> {
                       final item = _items[index];
                       final isDir = item.attr.isDirectory;
                       return ListTile(
-                        leading: Icon(
-                          isDir ? Icons.folder : Icons.insert_drive_file,
-                          color: isDir ? AppTheme.accent : AppTheme.textSecondary,
+                        leading: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isDir ? Icons.folder : Icons.insert_drive_file,
+                              color: isDir ? AppTheme.accent : AppTheme.textSecondary,
+                            ),
+                            if (!isDir)
+                              SizedBox(
+                                width: 28,
+                                child: Checkbox(
+                                  value: _selectedForDownload.contains(item.filename),
+                                  onChanged: (selected) => setState(() {
+                                    if (selected == true) {
+                                      _selectedForDownload.add(item.filename);
+                                    } else {
+                                      _selectedForDownload.remove(item.filename);
+                                    }
+                                  }),
+                                ),
+                              ),
+                          ],
                         ),
                         title: Text(
                           item.filename,
@@ -611,6 +720,9 @@ class _SftpScreenState extends State<SftpScreen> {
                     },
                   ),
                 ),
+                ),
+              ],
+            ),
     );
   }
 }
