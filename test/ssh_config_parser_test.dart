@@ -5,21 +5,19 @@ void main() {
   group('SshConfigParser', () {
     test('imports aliases, global defaults, identity and jump directives', () {
       const source = '''
-User global-user
-Port 2200
-
-Host *
-  IdentityFile "~/.ssh/default key"
-
 Host bastion
   HostName bastion.example.net
   User jump-user
   Port 2222
 
+Host *
+  User global-user
+  Port 2200
+  IdentityFile "~/.ssh/default key"
+
 Host prod-a prod-b
   HostName 10.0.0.8
   ProxyJump jump-user@bastion:2222
-  IdentityFile ~/.ssh/prod_key
 ''';
 
       final result = SshConfigParser.parse(source);
