@@ -535,11 +535,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
           }
         });
       } else {
-        session.stdout
+        final sshSession = session;
+        if (sshSession == null) {
+          throw StateError('SSH shell was not created.');
+        }
+        sshSession.stdout
             .cast<List<int>>()
             .transform(const Utf8Decoder(allowMalformed: true))
             .listen((text) => terminal.write(text));
-        session.stderr
+        sshSession.stderr
             .cast<List<int>>()
             .transform(const Utf8Decoder(allowMalformed: true))
             .listen((text) {
