@@ -764,6 +764,32 @@ class _TerminalScreenState extends State<TerminalScreen> {
       resizeToAvoidBottomInset: true,
       body: Column(
         children: [
+          if (SshSessionManager.activeSessions.length > 1)
+            SizedBox(
+              height: 46,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                children: [
+                  for (final active in SshSessionManager.activeSessions)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(active.host.label),
+                        selected: active.host.id == widget.host.id,
+                        onSelected: active.host.id == widget.host.id
+                            ? null
+                            : (_) => Navigator.pushReplacement(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => TerminalScreen(host: active.host),
+                                  ),
+                                ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           // Terminal scroll area — fills remaining space above input bar
           Expanded(
             child: Scrollbar(
