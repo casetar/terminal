@@ -136,7 +136,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
         },
       );
 
-      _speechAvailable = available;
       if (available) {
         try {
           final locales = await _speech.locales();
