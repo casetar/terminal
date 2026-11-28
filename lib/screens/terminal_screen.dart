@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, File;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
@@ -36,6 +36,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   final _inputFocus = FocusNode();
 
   SSHClient? _client;
+  final List<SSHClient> _jumpClients = [];
   SSHSession? _session;
   MoshSession? _moshSession;
   StreamSubscription<List<int>>? _moshOutputSubscription;
@@ -322,10 +323,17 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
   }
 
-  Future<bool> _verifyHostKey(String type, Uint8List fingerprint) async {
+  Future<bool> _verifyHostKey(String type, Uint8List fingerprint) =>
+      _verifyHostKeyFor(widget.host, type, fingerprint);
+
+  Future<bool> _verifyHostKeyFor(
+    SshHost host,
+    String type,
+    Uint8List fingerprint,
+  ) async {
     final fingerprintText = utf8.decode(fingerprint, allowMalformed: true);
     final preferenceKey =
-        'ssh_hostkey_${widget.host.host.toLowerCase()}_${widget.host.port}';
+        'ssh_hostkey_\${host.host.toLowerCase()}_\${host.port}';
     final knownFingerprint = await SimpleStorageService.read(preferenceKey);
     if (knownFingerprint == fingerprintText) return true;
     if (!mounted) return false;
@@ -341,8 +349,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
           style: const TextStyle(color: AppTheme.textPrimary),
         ),
         content: SelectableText(
-          '${widget.host.host}:${widget.host.port}\n$type\n$fingerprintText\n\n'
-          '${isChanged ? 'The saved fingerprint does not match. This can indicate a server reinstall or a man-in-the-middle attack.' : 'Verify this fingerprint with the server administrator before trusting it.'}',
+          '\${host.host}:\${host.port}\n\$type\n\$fingerprintText\n\n'
+          '\${isChanged ? 'The saved fingerprint does not match. This can indicate a server reinstall or a man-in-the-middle attack.' : 'Verify this fingerprint with the server administrator before trusting it.'}',
           style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
         ),
         actions: [
@@ -361,6 +369,149 @@ class _TerminalScreenState extends State<TerminalScreen> {
     await SimpleStorageService.write(preferenceKey, fingerprintText);
     return true;
   }
+
+  String _expandIdentityPath(String value) {
+    final trimmed = value.trim();
+    if (trimmed == '~') return Platform.environment['HOME'] ?? trimmed;
+    if (trimmed.startsWith('~/')) {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) return '\$home/\${trimmed.substring(2)}';
+    }
+    return trimmed;
+  }
+
+  Future<SshHost> _resolveJumpHost(String specification) async {
+    final first = specification.split(',').first.trim();
+    if (first.isEmpty) throw StateError('ProxyJump is empty.');
+    final at = first.lastIndexOf('@');
+    final requestedUser = at >= 0 ? first.substring(0, at) : null;
+    final authority = at >= 0 ? first.substring(at + 1) : first;
+    String alias = authority;
+    int? requestedPort;
+    if (authority.startsWith('[')) {
+      final closing = authority.indexOf(']');
+      if (closing > 0) {
+        alias = authority.substring(1, closing);
+        if (closing + 1 < authority.length && authority[closing + 1] == ':') {
+          requestedPort = int.tryParse(authority.substring(closing + 2));
+        }
+      }
+    } else {
+      final colon = authority.lastIndexOf(':');
+      if (colon > 0 && authority.indexOf(':') == colon) {
+        alias = authority.substring(0, colon);
+        requestedPort = int.tryParse(authority.substring(colon + 1));
+      }
+    }
+    final hosts = await DatabaseService.getHosts();
+    SshHost? match;
+    for (final candidate in hosts) {
+      if (candidate.label.toLowerCase() == alias.toLowerCase() ||
+          candidate.host.toLowerCase() == alias.toLowerCase()) {
+        match = candidate;
+        break;
+      }
+    }
+    if (match == null) {
+      throw StateError(
+        'ProxyJump "\$alias" is not in the host list. Import/add the jump host and configure its credentials first.',
+      );
+    }
+    if (requestedUser == null && requestedPort == null) return match;
+    return SshHost(
+      id: match.id,
+      label: match.label,
+      host: match.host,
+      port: requestedPort ?? match.port,
+      username: requestedUser ?? match.username,
+      authType: match.authType,
+      keyId: match.keyId,
+      proxyJump: match.proxyJump,
+      identityFile: match.identityFile,
+    );
+  }
+
+  Future<SSHClient> _createClientForHost(
+    SshHost host, {
+    Set<int> visited = const {},
+    bool forwardAgent = false,
+  }) async {
+    final nextVisited = {...visited};
+    if (host.id != null) {
+      if (!nextVisited.add(host.id!)) {
+        throw StateError('ProxyJump cycle detected at "\${host.label}".');
+      }
+    }
+    if (nextVisited.length > 4) {
+      throw StateError('ProxyJump chains are limited to four jump hosts.');
+    }
+
+    SSHSocket socket;
+    if (host.proxyJump != null && host.proxyJump!.trim().isNotEmpty) {
+      final jumpHost = await _resolveJumpHost(host.proxyJump!);
+      final upstream = await _createClientForHost(
+        jumpHost,
+        visited: nextVisited,
+      );
+      try {
+        await upstream.authenticated.timeout(const Duration(seconds: 30));
+        socket = await upstream
+            .forwardLocal(host.host, host.port)
+            .timeout(const Duration(seconds: 15));
+        _jumpClients.add(upstream);
+      } catch (_) {
+        await upstream.close();
+        rethrow;
+      }
+    } else {
+      socket = await SSHSocket.connect(
+        host.host,
+        host.port,
+        timeout: const Duration(seconds: 15),
+      );
+    }
+
+    final identities = await SshAgentService.loadIdentities();
+    List<SSHKeyPair> keyPairs = const [];
+    String? pem;
+    String? passphrase;
+    if (host.keyId != null) {
+      pem = await KeyStorageService.getKeyPem(host.keyId!);
+      passphrase = await KeyStorageService.getKeyPassphrase(host.keyId!);
+    } else if (host.identityFile != null && host.identityFile!.trim().isNotEmpty) {
+      final identityPath = _expandIdentityPath(host.identityFile!);
+      final identityFile = File(identityPath);
+      if (await identityFile.exists()) {
+        pem = await identityFile.readAsString();
+      } else if (host.authType == 'key') {
+        socket.destroy();
+        throw StateError(
+          'IdentityFile "\$identityPath" is not accessible on this device. Import the private key in the Keys screen and select it for "\${host.label}".',
+        );
+      }
+    }
+    if (pem != null && pem.isNotEmpty) {
+      keyPairs = SSHKeyPair.fromPem(pem, passphrase);
+    }
+    final password = await KeyStorageService.getPassword('\${host.id}');
+    return SSHClient(
+      socket,
+      username: host.username,
+      onVerifyHostKey: (type, fingerprint) =>
+          _verifyHostKeyFor(host, type, fingerprint),
+      identities: [...keyPairs, ...identities],
+      agentHandler: forwardAgent && SshAgentService.socketPath != null
+          ? SshAgentService()
+          : null,
+      onPasswordRequest: () => password ?? '',
+      onUserInfoRequest: (request) =>
+          request.prompts.map((prompt) => password ?? '').toList(),
+      keepAliveInterval: const Duration(seconds: 15),
+      handshakeTimeout: const Duration(seconds: 15),
+      authTimeout: const Duration(seconds: 20),
+    );
+  }
+
 
   void _scheduleReconnect() {
     if (!_autoReconnect || !mounted || _connected || _connecting || _reconnectTimer != null) return;
@@ -396,52 +547,13 @@ class _TerminalScreenState extends State<TerminalScreen> {
       terminal.write(
           '\x1b[33m⟶ ${LocalizationService.translate('connecting')} ${widget.host.host}:${widget.host.port}...\x1b[0m\r\n');
 
-      final agentIdentities = await SshAgentService.loadIdentities();
+      _jumpClients.clear();
       final forwardAgent =
           await SimpleStorageService.read(_agentForwardPreferenceKey) == 'true';
-      List<SSHKeyPair> storedKeyPairs = const [];
-      SSHClient client;
-      if (widget.host.authType == 'key' && widget.host.keyId != null) {
-        final pem = await KeyStorageService.getKeyPem(widget.host.keyId!);
-        final pass =
-            await KeyStorageService.getKeyPassphrase(widget.host.keyId!);
-        storedKeyPairs = SSHKeyPair.fromPem(pem!, pass);
-        client = SSHClient(
-          await SSHSocket.connect(widget.host.host, widget.host.port, timeout: const Duration(seconds: 15)),
-          username: widget.host.username,
-          onVerifyHostKey: _verifyHostKey,
-          identities: [
-            ...storedKeyPairs,
-            ...agentIdentities,
-          ],
-          agentHandler: forwardAgent
-              ? (SshAgentService.socketPath != null
-                  ? SshAgentService()
-                  : storedKeyPairs.isNotEmpty
-                      ? SSHKeyPairAgent(storedKeyPairs)
-                      : null)
-              : null,
-          keepAliveInterval: const Duration(seconds: 15),
-          handshakeTimeout: const Duration(seconds: 15),
-          authTimeout: const Duration(seconds: 20),
-        );
-      } else {
-        final password =
-            await KeyStorageService.getPassword('${widget.host.id}');
-        client = SSHClient(
-          await SSHSocket.connect(widget.host.host, widget.host.port, timeout: const Duration(seconds: 15)),
-          username: widget.host.username,
-          onVerifyHostKey: _verifyHostKey,
-          identities: agentIdentities,
-          agentHandler: forwardAgent && SshAgentService.socketPath != null
-              ? SshAgentService()
-              : null,
-          onPasswordRequest: () => password ?? '',
-          onUserInfoRequest: (request) =>
-              request.prompts.map((p) => password ?? '').toList(),
-          keepAliveInterval: const Duration(seconds: 15),
-        );
-      }
+      final client = await _createClientForHost(
+        widget.host,
+        forwardAgent: forwardAgent,
+      );
 
       _client = client;
       final useMosh =
@@ -533,6 +645,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
             client: client,
             session: session,
             moshSession: moshSession,
+            jumpClients: List<SSHClient>.from(_jumpClients),
             terminal: terminal,
             terminalController: terminalController,
             host: widget.host,
@@ -635,6 +748,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
       try { _session?.close(); } catch (_) {}
       try { await _moshSession?.close(); } catch (_) {}
       try { await _client?.close(); } catch (_) {}
+      for (final jumpClient in _jumpClients.reversed) {
+        try { await jumpClient.close(); } catch (_) {}
+      }
+      _jumpClients.clear();
       _session = null;
       _moshSession = null;
       _client = null;
@@ -661,6 +778,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _session?.close();
       _moshSession?.close();
       _client?.close();
+      for (final jumpClient in _jumpClients.reversed) {
+        jumpClient.close();
+      }
+      _jumpClients.clear();
     }
     Navigator.pop(context);
   }
