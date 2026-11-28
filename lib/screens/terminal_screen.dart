@@ -44,7 +44,6 @@ class _TerminalScreenState extends State<TerminalScreen> {
   // Arrow keys overlay (shown after Escape)
   // Arrow keys overlay (shown after Escape)
   bool _showArrows = false;
-  bool _ctrlMode = false;
   bool _searchOpen = false;
   bool _fullscreen = false;
   double _fontSize = 13;
@@ -436,18 +435,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
   static final _urlRegex = RegExp(r'https?://[^\s]+');
 
   Future<void> _toggleVoice() async {
-    _inputFocus.unfocus(); // Hide keyboard during dictation
+    _inputFocus.unfocus();
     if (_isListening) {
       await _speech.stop();
-      setState(() => _isListening = false);
-      final text = _inputController.text.trim();
-      if (text.isNotEmpty) {
-        _sendInput('$text\r');
-      } else {
-        _sendInput('\r');
-      }
-      _inputController.clear();
-      _voiceBuffer = '';
+      if (mounted) setState(() => _isListening = false);
+      // Keep the transcript in the input field for review before sending.
+      if (mounted) _inputFocus.requestFocus();
       return;
     }
     await _startVoice();
