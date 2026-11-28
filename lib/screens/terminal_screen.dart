@@ -276,7 +276,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final existing = widget.host.id != null
         ? SshSessionManager.getSession(widget.host.id!)
         : null;
-    if (existing != null && !existing.client.isClosed) {
+    if (existing != null && existing.isAlive) {
       terminal = existing.terminal;
       terminalController = existing.terminalController;
       _client = existing.client;
@@ -478,13 +478,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
       terminal.onOutput = _sendInput;
 
       if (moshSession != null) {
-        _moshOutputSubscription = moshSession.stdout.listen((bytes) {
-          if (mounted) terminal.writeBytes(bytes);
-        });
+        _moshOutputSubscription = moshSession.stdout.listen(terminal.writeBytes);
         _moshErrorSubscription = moshSession.errors.listen((error) {
-          if (mounted) {
-            terminal.write('\r\n\x1b[31mMosh transport: $error\x1b[0m\r\n');
-          }
+          terminal.write('\r\n\x1b[31mMosh transport: $error\x1b[0m\r\n');
         });
         moshSession.done.then((_) {
           if (widget.host.id != null) {
@@ -851,8 +847,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
       _moshSession?.close();
       _client?.close();
     }
-    _moshOutputSubscription?.cancel();
-    _moshErrorSubscription?.cancel();
+    if (widget.host.id == null) {
+      _moshOutputSubscription?.cancel();
+      _moshErrorSubscription?.cancel();
+    }
     _speech.cancel();
     _terminalScrollController.dispose();
     _inputController.dispose();
