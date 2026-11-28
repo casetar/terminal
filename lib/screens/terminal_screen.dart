@@ -2,7 +2,6 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:async';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:dart_mosh/dart_mosh.dart';
@@ -493,7 +492,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
       terminal.onOutput = _sendInput;
 
       if (moshSession != null) {
-        _moshOutputSubscription = moshSession.stdout.listen(terminal.writeBytes);
+        _moshOutputSubscription = moshSession.stdout.listen(
+          (bytes) => terminal.write(utf8.decode(bytes, allowMalformed: true)),
+        );
         _moshErrorSubscription = moshSession.errors.listen((error) {
           terminal.write('\r\n\x1b[31mMosh transport: $error\x1b[0m\r\n');
         });
@@ -513,10 +514,12 @@ class _TerminalScreenState extends State<TerminalScreen> {
           }
         });
       } else {
-        session!.stdout
+        session.stdout
+            .cast<List<int>>()
             .transform(const Utf8Decoder(allowMalformed: true))
-            .listen(terminal.write);
-        session!.stderr
+            .listen((text) => terminal.write(text));
+        session.stderr
+            .cast<List<int>>()
             .transform(const Utf8Decoder(allowMalformed: true))
             .listen((text) {
           terminal.write('\x1b[31m$text\x1b[0m');
