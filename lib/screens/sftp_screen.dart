@@ -157,6 +157,7 @@ class _SftpScreenState extends State<SftpScreen> {
   }
 
   Future<void> _uploadFile() async {
+    if (_transferMessage.isNotEmpty) return;
     try {
       final result = await FilePicker.platform.pickFiles(allowMultiple: true);
       if (result == null || result.files.isEmpty || !mounted) return;
@@ -269,6 +270,7 @@ class _SftpScreenState extends State<SftpScreen> {
   }
 
   Future<void> _downloadSelected() async {
+    if (_transferMessage.isNotEmpty) return;
     final selected = _items
         .where((item) =>
             !item.attr.isDirectory &&
@@ -729,17 +731,17 @@ class _SftpScreenState extends State<SftpScreen> {
             IconButton(
               icon: const Icon(Icons.download_for_offline, color: AppTheme.accentGreen),
               tooltip: 'Download selected files',
-              onPressed: _downloadSelected,
+              onPressed: _transferMessage.isEmpty ? _downloadSelected : null,
             ),
           IconButton(
             icon: const Icon(Icons.create_new_folder, color: AppTheme.accent),
             tooltip: 'Create folder',
-            onPressed: _createDirectory,
+            onPressed: _transferMessage.isEmpty ? _createDirectory : null,
           ),
           IconButton(
             icon: const Icon(Icons.upload_file, color: AppTheme.accentGreen),
             tooltip: 'Upload File',
-            onPressed: _uploadFile,
+            onPressed: _transferMessage.isEmpty ? _uploadFile : null,
           ),
         ],
       ),
