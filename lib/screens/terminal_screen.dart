@@ -529,18 +529,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   Future<void> _startVoice() async {
     final ready = await _ensureSpeechReady();
-    if (!mounted || !ready) {
-      if (mounted && !_speechInitializationAttempted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Microphone permission is required for voice input.')),
-        );
-      } else if (mounted && !_speechAvailable) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Speech recognition is unavailable on this device.')),
-        );
-      }
-      return;
-    }
+    if (!mounted || !ready) return;
 
     try {
       if (_speech.isListening) {
