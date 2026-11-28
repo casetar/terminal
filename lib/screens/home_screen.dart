@@ -93,6 +93,8 @@ class _HomeScreenState extends State<HomeScreen> {
         'username': host.username,
         'authType': host.authType,
         'keyId': host.keyId,
+        'proxyJump': host.proxyJump,
+        'identityFile': host.identityFile,
       }).toList();
       final bytes = Uint8List.fromList(utf8.encode(
         const JsonEncoder.withIndent('  ').convert({
@@ -200,6 +202,8 @@ class _HomeScreenState extends State<HomeScreen> {
           username: username.trim(),
           authType: authType,
           keyId: keyId,
+          proxyJump: entry['proxyJump'] is String ? entry['proxyJump'] as String : null,
+          identityFile: entry['identityFile'] is String ? entry['identityFile'] as String : null,
         ));
         existingKeys.add(key);
         imported++;
