@@ -67,8 +67,6 @@ class _AppLockGateState extends State<AppLockGate>
     if (!AppLockGate.isEnabled) return;
     if (state == AppLifecycleState.paused) {
       if (mounted) setState(() => _locked = true);
-    } else if (state == AppLifecycleState.resumed && _locked) {
-      _authenticate();
     }
   }
 
