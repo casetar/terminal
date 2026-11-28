@@ -82,9 +82,11 @@ class _SftpScreenState extends State<SftpScreen> {
           final pem = await KeyStorageService.getKeyPem(widget.host.keyId!);
           final pass = await KeyStorageService.getKeyPassphrase(widget.host.keyId!);
           _client = SSHClient(
-            await SSHSocket.connect(widget.host.host, widget.host.port),
+            await SSHSocket.connect(widget.host.host, widget.host.port, timeout: const Duration(seconds: 15)),
             username: widget.host.username,
             onVerifyHostKey: _verifyHostKey,
+            handshakeTimeout: const Duration(seconds: 15),
+            authTimeout: const Duration(seconds: 20),
             identities: [
               ...SSHKeyPair.fromPem(pem!, pass),
             ],
@@ -96,6 +98,8 @@ class _SftpScreenState extends State<SftpScreen> {
             username: widget.host.username,
             onVerifyHostKey: _verifyHostKey,
             onPasswordRequest: () => password ?? '',
+            handshakeTimeout: const Duration(seconds: 15),
+            authTimeout: const Duration(seconds: 20),
             onUserInfoRequest: (request) =>
                 request.prompts.map((p) => password ?? '').toList(),
           );
