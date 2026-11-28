@@ -14,6 +14,7 @@ import '../services/key_storage_service.dart';
 import '../services/localization_service.dart';
 import '../services/simple_storage_service.dart';
 import '../services/ssh_session_manager.dart';
+import '../services/ssh_agent_service.dart';
 import 'sftp_screen.dart';
 import 'ssh_tunnels_screen.dart';
 
@@ -357,6 +358,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
       terminal.write(
           '\x1b[33m⟶ ${LocalizationService.translate('connecting')} ${widget.host.host}:${widget.host.port}...\x1b[0m\r\n');
 
+      final agentIdentities = await SshAgentService.loadIdentities();
       SSHClient client;
       if (widget.host.authType == 'key' && widget.host.keyId != null) {
         final pem = await KeyStorageService.getKeyPem(widget.host.keyId!);
@@ -368,6 +370,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           onVerifyHostKey: _verifyHostKey,
           identities: [
             ...SSHKeyPair.fromPem(pem!, pass),
+            ...agentIdentities,
           ],
           keepAliveInterval: const Duration(seconds: 15),
           handshakeTimeout: const Duration(seconds: 15),
@@ -377,9 +380,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
         final password =
             await KeyStorageService.getPassword('${widget.host.id}');
         client = SSHClient(
-          await SSHSocket.connect(widget.host.host, widget.host.port),
+          await SSHSocket.connect(widget.host.host, widget.host.port, timeout: const Duration(seconds: 15)),
           username: widget.host.username,
           onVerifyHostKey: _verifyHostKey,
+          identities: agentIdentities,
           onPasswordRequest: () => password ?? '',
           onUserInfoRequest: (request) =>
               request.prompts.map((p) => password ?? '').toList(),
