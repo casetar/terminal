@@ -187,20 +187,26 @@ class _SftpScreenState extends State<SftpScreen> {
         _activeRemoteTransferFile = remoteFile;
         var fileBytesSent = 0;
         try {
-          await remoteFile.write(_uploadChunks(
-            localFile,
-            baseBytes: completedBytes,
-            totalBytes: totalBytes,
-            filename: file.name,
-            onBytesSent: (count) => fileBytesSent = count,
-          ));
-          if (!_cancelTransfer) {
-            completedBytes += fileBytesSent;
-            uploaded++;
+          try {
+            await remoteFile.write(_uploadChunks(
+              localFile,
+              baseBytes: completedBytes,
+              totalBytes: totalBytes,
+              filename: file.name,
+              onBytesSent: (count) => fileBytesSent = count,
+            ));
+            if (!_cancelTransfer) {
+              completedBytes += fileBytesSent;
+              uploaded++;
+            }
+          } catch (e) {
+            if (!_cancelTransfer) rethrow;
           }
         } finally {
           _activeRemoteTransferFile = null;
-          await remoteFile.close();
+          try {
+            await remoteFile.close();
+          } catch (_) {}
         }
         if (_cancelTransfer) {
           try {
@@ -312,7 +318,9 @@ class _SftpScreenState extends State<SftpScreen> {
         } finally {
           await sink.close();
           _activeRemoteTransferFile = null;
-          await remoteFile.close();
+          try {
+            await remoteFile.close();
+          } catch (_) {}
           if (!fileCompleted && await localFile.exists()) {
             await localFile.delete();
           }
