@@ -54,6 +54,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   bool _fullscreen = false;
   double _fontSize = 13;
   String _terminalTheme = 'midnight';
+  bool _autoTmux = false;
   final _searchController = TextEditingController();
   int _searchIndex = 0;
   bool _searchCaseSensitive = false;
@@ -89,6 +90,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         if (['midnight', 'amber', 'light'].contains(savedTheme)) {
           _terminalTheme = savedTheme!;
         }
+        _autoTmux = savedTmux == 'true';
       });
     }
   }
@@ -614,8 +616,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Attach to tmux when connecting', style: TextStyle(color: AppTheme.textPrimary)),
                 subtitle: const Text('Only if tmux is already installed. Never installs packages.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
-                value: savedTmux == 'true',
+                value: _autoTmux,
                 onChanged: (value) async {
+                  setState(() => _autoTmux = value);
                   await SimpleStorageService.write(_tmuxPreferenceKey, value.toString());
                   setSheetState(() {});
                 },
