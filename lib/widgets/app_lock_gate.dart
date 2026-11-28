@@ -86,10 +86,7 @@ class _AppLockGateState extends State<AppLockGate>
       }
       final authenticated = await _auth.authenticate(
         localizedReason: 'Unlock Savun to access SSH sessions and keys',
-        options: const AuthenticationOptions(
-          biometricOnly: false,
-          stickyAuth: true,
-        ),
+        persistAcrossBackgrounding: true,
       );
       if (mounted && authenticated) {
         setState(() {
