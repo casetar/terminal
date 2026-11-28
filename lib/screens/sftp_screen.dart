@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -35,6 +36,7 @@ class _SftpScreenState extends State<SftpScreen> {
   double? _transferProgress;
   String _transferMessage = '';
   bool _cancelTransfer = false;
+  SftpFile? _activeRemoteTransferFile;
 
   @override
   void initState() {
@@ -156,49 +158,105 @@ class _SftpScreenState extends State<SftpScreen> {
 
   Future<void> _uploadFile() async {
     try {
-      FilePickerResult? result = await FilePicker.platform.pickFiles(
-        allowMultiple: true,
+      final result = await FilePicker.platform.pickFiles(allowMultiple: true);
+      if (result == null || result.files.isEmpty || !mounted) return;
+
+      final files = result.files.where((file) => file.path != null).toList();
+      if (files.isEmpty) return;
+      final totalBytes = files.fold<int>(
+        0,
+        (sum, file) => sum + file.size,
       );
-      if (result != null && result.files.isNotEmpty) {
-        setState(() => _loading = true);
-        for (final file in result.files) {
-          if (file.path == null) continue;
-          final localFile = File(file.path!);
-          final filename = file.name;
+      var completedBytes = 0;
+      _cancelTransfer = false;
+      setState(() {
+        _transferProgress = totalBytes > 0 ? 0 : null;
+        _transferMessage = 'Preparing ${files.length} upload(s)…';
+        _loading = false;
+      });
 
-          String remotePath;
-          if (_currentPath == '.') {
-            remotePath = filename;
-          } else if (_currentPath.endsWith('/')) {
-            remotePath = '$_currentPath$filename';
-          } else {
-            remotePath = '$_currentPath/$filename';
+      var uploaded = 0;
+      for (final file in files) {
+        if (_cancelTransfer) break;
+        final localFile = File(file.path!);
+        final remotePath = _remotePath(file.name);
+        final remoteFile = await _sftp!.open(
+          remotePath,
+          mode: SftpFileOpenMode.create | SftpFileOpenMode.write,
+        );
+        _activeRemoteTransferFile = remoteFile;
+        var fileBytesSent = 0;
+        try {
+          await remoteFile.write(_uploadChunks(
+            localFile,
+            baseBytes: completedBytes,
+            totalBytes: totalBytes,
+            filename: file.name,
+            onBytesSent: (count) => fileBytesSent = count,
+          ));
+          if (!_cancelTransfer) {
+            completedBytes += fileBytesSent;
+            uploaded++;
           }
-
-          final remoteFile = await _sftp!.open(
-            remotePath,
-            mode: SftpFileOpenMode.create | SftpFileOpenMode.write,
-          );
-          await remoteFile.write(localFile.openRead().cast());
+        } finally {
+          _activeRemoteTransferFile = null;
           await remoteFile.close();
         }
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Uploaded ${result.files.length} file(s)'),
-              backgroundColor: AppTheme.accentGreen,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
+        if (_cancelTransfer) {
+          try {
+            await _sftp!.remove(remotePath);
+          } catch (_) {
+            // The server may already have removed the partial file.
+          }
+          break;
         }
-        await _loadDirectory(_currentPath);
       }
+
+      if (!mounted) return;
+      setState(() {
+        _transferProgress = null;
+        _transferMessage = '';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_cancelTransfer
+            ? 'Upload cancelled after $uploaded file(s)'
+            : 'Uploaded $uploaded file(s)')),
+      );
+      await _loadDirectory(_currentPath);
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Upload error: ${e.toString()}';
-          _loading = false;
+          _transferProgress = null;
+          _transferMessage = '';
+          if (!_cancelTransfer) _error = 'Upload error: $e';
+        });
+        if (_cancelTransfer) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Upload cancelled')),
+          );
+        }
+      }
+    }
+  }
+
+  Stream<List<int>> _uploadChunks(
+    File file, {
+    required int baseBytes,
+    required int totalBytes,
+    required String filename,
+    required void Function(int count) onBytesSent,
+  }) async* {
+    var sent = 0;
+    await for (final chunk in file.openRead()) {
+      if (_cancelTransfer) break;
+      yield chunk;
+      sent += chunk.length;
+      onBytesSent(sent);
+      if (mounted && totalBytes > 0) {
+        setState(() {
+          _transferProgress =
+              ((baseBytes + sent) / totalBytes).clamp(0.0, 1.0);
+          _transferMessage = 'Uploading $filename';
         });
       }
     }
@@ -206,20 +264,26 @@ class _SftpScreenState extends State<SftpScreen> {
 
   Future<void> _downloadSelected() async {
     final selected = _items
-        .where((item) => !item.attr.isDirectory && _selectedForDownload.contains(item.filename))
+        .where((item) =>
+            !item.attr.isDirectory &&
+            _selectedForDownload.contains(item.filename))
         .toList();
     if (selected.isEmpty) return;
     final directory = await FilePicker.platform.getDirectoryPath();
     if (directory == null || !mounted) return;
 
     _cancelTransfer = false;
-    final totalBytes = selected.fold<int>(0, (sum, item) => sum + (item.attr.size ?? 0));
+    final totalBytes = selected.fold<int>(
+      0,
+      (sum, item) => sum + (item.attr.size ?? 0),
+    );
     var completedBytes = 0;
     setState(() {
       _transferProgress = totalBytes > 0 ? 0 : null;
-      _transferMessage = 'Preparing ${selected.length} file(s)…';
+      _transferMessage = 'Preparing ${selected.length} download(s)…';
       _loading = false;
     });
+    var downloaded = 0;
     try {
       for (final item in selected) {
         if (_cancelTransfer) break;
@@ -227,8 +291,10 @@ class _SftpScreenState extends State<SftpScreen> {
           _remotePath(item.filename),
           mode: SftpFileOpenMode.read,
         );
+        _activeRemoteTransferFile = remoteFile;
         final localFile = File(p.join(directory, p.basename(item.filename)));
         final sink = localFile.openWrite();
+        var fileCompleted = false;
         try {
           await for (final chunk in remoteFile.read()) {
             if (_cancelTransfer) break;
@@ -236,38 +302,57 @@ class _SftpScreenState extends State<SftpScreen> {
             completedBytes += chunk.length;
             if (mounted && totalBytes > 0) {
               setState(() {
-                _transferProgress = (completedBytes / totalBytes).clamp(0.0, 1.0);
+                _transferProgress =
+                    (completedBytes / totalBytes).clamp(0.0, 1.0);
                 _transferMessage = 'Downloading ${item.filename}';
               });
             }
           }
+          fileCompleted = !_cancelTransfer;
         } finally {
           await sink.close();
+          _activeRemoteTransferFile = null;
           await remoteFile.close();
+          if (!fileCompleted && await localFile.exists()) {
+            await localFile.delete();
+          }
         }
+        if (!fileCompleted) break;
+        downloaded++;
       }
       if (!mounted) return;
       setState(() {
         _transferProgress = null;
         _transferMessage = '';
-        _selectedForDownload.clear();
+        if (!_cancelTransfer) _selectedForDownload.clear();
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_cancelTransfer
-            ? 'Download cancelled'
-            : 'Downloaded ${selected.length} file(s) to $directory')),
+            ? 'Download cancelled after $downloaded file(s)'
+            : 'Downloaded $downloaded file(s) to $directory')),
       );
     } catch (e) {
-      if (mounted) setState(() {
-        _transferProgress = null;
-        _transferMessage = '';
-        _error = 'Download error: $e';
-      });
+      if (mounted) {
+        setState(() {
+          _transferProgress = null;
+          _transferMessage = '';
+          if (!_cancelTransfer) _error = 'Download error: $e';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_cancelTransfer
+              ? 'Download cancelled'
+              : 'Download error: $e')),
+        );
+      }
     }
   }
 
   void _cancelCurrentTransfer() {
     _cancelTransfer = true;
+    final activeFile = _activeRemoteTransferFile;
+    if (activeFile != null) {
+      unawaited(activeFile.close().catchError((_) {}));
+    }
   }
 
   Future<void> _downloadFile(SftpName item) async {
