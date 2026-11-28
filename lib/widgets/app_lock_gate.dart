@@ -12,13 +12,13 @@ class AppLockGate extends StatefulWidget {
   const AppLockGate({super.key, required this.child});
 
   static const _preferenceKey = 'app_biometric_lock_enabled';
-  static bool _enabled = false;
+  static final ValueNotifier<bool> enabled = ValueNotifier(false);
 
-  static bool get isEnabled => _enabled;
+  static bool get isEnabled => enabled.value;
 
   static Future<void> setEnabled(bool value) async {
     await SimpleStorageService.write(_preferenceKey, value.toString());
-    _enabled = value;
+    enabled.value = value;
   }
 
   @override
@@ -37,19 +37,29 @@ class _AppLockGateState extends State<AppLockGate>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    AppLockGate.enabled.addListener(_onEnabledChanged);
     _loadPreference();
   }
 
   Future<void> _loadPreference() async {
     final enabled =
         await SimpleStorageService.read(AppLockGate._preferenceKey) == 'true';
-    AppLockGate._enabled = enabled;
+    AppLockGate.enabled.value = enabled;
     if (!mounted) return;
     setState(() {
       _loaded = true;
       _locked = enabled;
     });
     if (enabled) _authenticate();
+  }
+
+  void _onEnabledChanged() {
+    if (!AppLockGate.isEnabled && mounted && _locked) {
+      setState(() {
+        _locked = false;
+        _error = null;
+      });
+    }
   }
 
   @override
@@ -97,6 +107,7 @@ class _AppLockGateState extends State<AppLockGate>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    AppLockGate.enabled.removeListener(_onEnabledChanged);
     super.dispose();
   }
 
