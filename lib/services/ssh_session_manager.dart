@@ -13,6 +13,8 @@ class SshSession {
   bool connected;
   String statusMsg;
 
+  bool get isAlive => connected && (moshSession != null || !client.isClosed);
+
   SshSession({
     required this.client,
     this.session,
