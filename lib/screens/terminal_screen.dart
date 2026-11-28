@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:async';
 import 'package:dartssh2/dartssh2.dart';
+import 'package:dart_mosh/dart_mosh.dart';
 import 'package:xterm/xterm.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:permission_handler/permission_handler.dart';
@@ -34,6 +36,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
 
   SSHClient? _client;
   SSHSession? _session;
+  MoshSession? _moshSession;
+  StreamSubscription<List<int>>? _moshOutputSubscription;
+  StreamSubscription<Object>? _moshErrorSubscription;
   bool _connected = false;
   bool _connecting = false;
   bool _loading = true;
@@ -56,6 +61,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   double _fontSize = 13;
   String _terminalTheme = 'midnight';
   bool _autoTmux = false;
+  bool _useMosh = false;
   final _searchController = TextEditingController();
   int _searchIndex = 0;
   bool _searchCaseSensitive = false;
@@ -78,12 +84,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
   String get _tmuxPreferenceKey =>
       'terminal_tmux_${widget.host.id ?? widget.host.host}';
 
+  String get _moshPreferenceKey =>
+      'terminal_mosh_${widget.host.id ?? widget.host.host}';
+
   Future<void> _loadTerminalPreferences() async {
     final saved = await SimpleStorageService.read(_fontSizePreferenceKey);
     final savedTheme = await SimpleStorageService.read(
       'terminal_theme_${widget.host.id ?? widget.host.host}',
     );
     final savedTmux = await SimpleStorageService.read(_tmuxPreferenceKey);
+    final savedMosh = await SimpleStorageService.read(_moshPreferenceKey);
     final value = double.tryParse(saved ?? '');
     if (mounted) {
       setState(() {
@@ -92,6 +102,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           _terminalTheme = savedTheme!;
         }
         _autoTmux = savedTmux == 'true';
+        _useMosh = savedMosh == 'true';
       });
     }
   }
@@ -270,19 +281,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
       terminalController = existing.terminalController;
       _client = existing.client;
       _session = existing.session;
+      _moshSession = existing.moshSession;
       _connected = existing.connected;
       _statusMsg = existing.statusMsg;
       _loading = false;
 
       // Ensure the terminal's onOutput updates for our current state
-      terminal.onOutput = (data) {
-        _session?.write(utf8.encode(data));
-      };
+      terminal.onOutput = _sendInput;
 
-      // Set up onResize callback for existing session
-      terminal.onResize = (width, height, pxWidth, pxHeight) {
-        _session?.resizeTerminal(width, height);
-      };
+      // Set up terminal resize for either SSH shell or Mosh transport.
+      terminal.onResize = _resizeRemoteTerminal;
     } else {
       // Discard broken session if any
       if (widget.host.id != null) {
@@ -392,35 +400,63 @@ class _TerminalScreenState extends State<TerminalScreen> {
       }
 
       _client = client;
-      final session = await client.shell(
-        pty: SSHPtyConfig(
-          width: terminal.viewWidth,
-          height: terminal.viewHeight,
-        ),
-      );
-      _session = session;
+      final useMosh =
+          await SimpleStorageService.read(_moshPreferenceKey) == 'true';
+      SSHSession? session;
+      MoshSession? moshSession;
+
+      if (useMosh) {
+        terminal.write('\x1b[36mStarting Mosh over SSH…\x1b[0m\r\n');
+        final bootstrap = await client.runWithResult(
+          MoshSshBootstrap(term: 'xterm-256color').command(),
+        );
+        if (bootstrap.exitCode != null && bootstrap.exitCode != 0) {
+          final message = utf8.decode(bootstrap.output, allowMalformed: true);
+          throw StateError(message.isEmpty
+              ? 'Could not start mosh-server. Install mosh-server on the remote host.'
+              : message.trim());
+        }
+        final bootstrapOutput =
+            utf8.decode(bootstrap.stdout, allowMalformed: true);
+        final server = MoshServerConfig.parse(
+          bootstrapOutput,
+          host: widget.host.host,
+        );
+        moshSession = await MoshSession.connect(
+          server: server,
+          cipher: MoshPacketCipher.aesOcb(server.key),
+          columns: terminal.viewWidth,
+          rows: terminal.viewHeight,
+        );
+        _moshSession = moshSession;
+      } else {
+        session = await client.shell(
+          pty: SSHPtyConfig(
+            width: terminal.viewWidth,
+            height: terminal.viewHeight,
+          ),
+        );
+        _session = session;
+      }
+
       if (!mounted) {
-        session.close();
-        client.close();
+        await moshSession?.close();
+        session?.close();
+        await client.close();
         return;
       }
 
-      // Set up onResize callback for new session
-      terminal.onResize = (width, height, pxWidth, pxHeight) {
-        session.resizeTerminal(width, height);
-      };
-
+      terminal.onResize = _resizeRemoteTerminal;
       terminal.write(
-          '\x1b[32m✓ ${LocalizationService.translate('connected')}!\x1b[0m\r\n\r\n');
-      if (!mounted) return;
+        useMosh
+            ? '\x1b[32m✓ Mosh connected over UDP!\x1b[0m\r\n\r\n'
+            : '\x1b[32m✓ ${LocalizationService.translate('connected')}!\x1b[0m\r\n\r\n',
+      );
       setState(() {
         _connected = true;
         _loading = false;
-        _statusMsg = LocalizationService.translate('connected');
+        _statusMsg = useMosh ? 'Mosh connected' : LocalizationService.translate('connected');
       });
-
-      // Do not install software or start tmux automatically on a remote host.
-      // A future per-host setting can offer attach/create with explicit consent.
 
       if (widget.host.id != null) {
         SshSessionManager.addSession(
@@ -428,6 +464,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
           SshSession(
             client: client,
             session: session,
+            moshSession: moshSession,
             terminal: terminal,
             terminalController: terminalController,
             host: widget.host,
@@ -438,34 +475,53 @@ class _TerminalScreenState extends State<TerminalScreen> {
         if (mounted) setState(() {});
       }
 
-      // Pipe terminal ↔ SSH
-      terminal.onOutput = (data) {
-        session.write(utf8.encode(data));
-      };
+      terminal.onOutput = _sendInput;
 
-      session.stdout
-          .cast<List<int>>()
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .listen((text) {
-        terminal.write(text);
-      });
-
-      session.stderr
-          .cast<List<int>>()
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .listen((text) {
-        terminal.write('\x1b[31m$text\x1b[0m');
-      });
+      if (moshSession != null) {
+        _moshOutputSubscription = moshSession.stdout.listen((bytes) {
+          if (mounted) terminal.writeBytes(bytes);
+        });
+        _moshErrorSubscription = moshSession.errors.listen((error) {
+          if (mounted) {
+            terminal.write('\r\n\x1b[31mMosh transport: $error\x1b[0m\r\n');
+          }
+        });
+        moshSession.done.then((_) {
+          if (widget.host.id != null) {
+            final current = SshSessionManager.getSession(widget.host.id!);
+            if (current?.moshSession == moshSession) {
+              SshSessionManager.removeSessionOnly(widget.host.id!);
+            }
+          }
+          if (mounted && _connected) {
+            setState(() {
+              _connected = false;
+              _loading = false;
+              _statusMsg = 'Mosh disconnected';
+            });
+          }
+        });
+      } else {
+        session!.stdout
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .listen(terminal.write);
+        session.stderr
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .listen((text) {
+          terminal.write('\x1b[31m$text\x1b[0m');
+        });
+      }
 
       final attachTmux =
           await SimpleStorageService.read(_tmuxPreferenceKey) == 'true';
-      if (attachTmux && !client.isClosed) {
+      if (!useMosh && attachTmux && !client.isClosed && session != null) {
         session.write(utf8.encode(
           'if command -v tmux >/dev/null 2>&1; then tmux attach -t savun || tmux new -s savun; fi\r',
         ));
       }
 
       client.done.then((_) {
+        if (moshSession != null) return; // Mosh UDP transport is independent.
         if (widget.host.id != null) {
           final currentSession = SshSessionManager.getSession(widget.host.id!);
           if (currentSession != null && currentSession.client == client) {
@@ -483,7 +539,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         }
       });
 
-      session.done.then((_) {
+      session?.done.then((_) {
         if (widget.host.id != null) {
           final currentSession = SshSessionManager.getSession(widget.host.id!);
           if (currentSession != null && currentSession.session == session) {
@@ -502,8 +558,10 @@ class _TerminalScreenState extends State<TerminalScreen> {
       });
     } catch (e) {
       try { _session?.close(); } catch (_) {}
-      try { _client?.close(); } catch (_) {}
+      try { await _moshSession?.close(); } catch (_) {}
+      try { await _client?.close(); } catch (_) {}
       _session = null;
+      _moshSession = null;
       _client = null;
       terminal.write(
           '\x1b[31m✗ ${LocalizationService.translate('error')}: $e\x1b[0m\r\n');
@@ -523,14 +581,27 @@ class _TerminalScreenState extends State<TerminalScreen> {
       SshSessionManager.removeSession(widget.host.id!);
     } else {
       _session?.close();
+      _moshSession?.close();
       _client?.close();
     }
     Navigator.pop(context);
   }
 
   void _sendInput(String text) {
-    if (_connected && _session != null && text.isNotEmpty) {
-      _session!.write(utf8.encode(text));
+    if (!_connected || text.isEmpty) return;
+    final bytes = utf8.encode(text);
+    if (_moshSession != null) {
+      _moshSession!.send(bytes);
+    } else {
+      _session?.write(bytes);
+    }
+  }
+
+  void _resizeRemoteTerminal(int width, int height, int pxWidth, int pxHeight) {
+    if (_moshSession != null) {
+      _moshSession!.resize(width, height);
+    } else {
+      _session?.resizeTerminal(width, height);
     }
   }
 
@@ -614,6 +685,17 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   setState(() => _terminalTheme = value);
                   setSheetState(() {});
                   _saveTerminalTheme(value);
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Use Mosh transport', style: TextStyle(color: AppTheme.textPrimary)),
+                subtitle: const Text('Requires mosh-server on the remote host and UDP access. Applies after reconnecting.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
+                value: _useMosh,
+                onChanged: (value) async {
+                  setState(() => _useMosh = value);
+                  await SimpleStorageService.write(_moshPreferenceKey, value.toString());
+                  setSheetState(() {});
                 },
               ),
               SwitchListTile(
@@ -766,8 +848,11 @@ class _TerminalScreenState extends State<TerminalScreen> {
   void dispose() {
     if (widget.host.id == null) {
       _session?.close();
+      _moshSession?.close();
       _client?.close();
     }
+    _moshOutputSubscription?.cancel();
+    _moshErrorSubscription?.cancel();
     _speech.cancel();
     _terminalScrollController.dispose();
     _inputController.dispose();
