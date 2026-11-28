@@ -61,6 +61,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   String _terminalTheme = 'midnight';
   bool _autoTmux = false;
   bool _useMosh = false;
+  bool _forwardAgent = false;
   final _searchController = TextEditingController();
   int _searchIndex = 0;
   bool _searchCaseSensitive = false;
@@ -86,6 +87,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
   String get _moshPreferenceKey =>
       'terminal_mosh_${widget.host.id ?? widget.host.host}';
 
+  String get _agentForwardPreferenceKey =>
+      'terminal_agent_forward_${widget.host.id ?? widget.host.host}';
+
   Future<void> _loadTerminalPreferences() async {
     final saved = await SimpleStorageService.read(_fontSizePreferenceKey);
     final savedTheme = await SimpleStorageService.read(
@@ -93,6 +97,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
     );
     final savedTmux = await SimpleStorageService.read(_tmuxPreferenceKey);
     final savedMosh = await SimpleStorageService.read(_moshPreferenceKey);
+    final savedAgentForward =
+        await SimpleStorageService.read(_agentForwardPreferenceKey);
     final value = double.tryParse(saved ?? '');
     if (mounted) {
       setState(() {
@@ -102,6 +108,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
         }
         _autoTmux = savedTmux == 'true';
         _useMosh = savedMosh == 'true';
+        _forwardAgent = savedAgentForward == 'true';
       });
     }
   }
@@ -366,19 +373,30 @@ class _TerminalScreenState extends State<TerminalScreen> {
           '\x1b[33m⟶ ${LocalizationService.translate('connecting')} ${widget.host.host}:${widget.host.port}...\x1b[0m\r\n');
 
       final agentIdentities = await SshAgentService.loadIdentities();
+      final forwardAgent =
+          await SimpleStorageService.read(_agentForwardPreferenceKey) == 'true';
+      List<SSHKeyPair> storedKeyPairs = const [];
       SSHClient client;
       if (widget.host.authType == 'key' && widget.host.keyId != null) {
         final pem = await KeyStorageService.getKeyPem(widget.host.keyId!);
         final pass =
             await KeyStorageService.getKeyPassphrase(widget.host.keyId!);
+        storedKeyPairs = SSHKeyPair.fromPem(pem!, pass);
         client = SSHClient(
           await SSHSocket.connect(widget.host.host, widget.host.port, timeout: const Duration(seconds: 15)),
           username: widget.host.username,
           onVerifyHostKey: _verifyHostKey,
           identities: [
-            ...SSHKeyPair.fromPem(pem!, pass),
+            ...storedKeyPairs,
             ...agentIdentities,
           ],
+          agentHandler: forwardAgent
+              ? (SshAgentService.socketPath != null
+                  ? SshAgentService()
+                  : storedKeyPairs.isNotEmpty
+                      ? SSHKeyPairAgent(storedKeyPairs)
+                      : null)
+              : null,
           keepAliveInterval: const Duration(seconds: 15),
           handshakeTimeout: const Duration(seconds: 15),
           authTimeout: const Duration(seconds: 20),
@@ -391,6 +409,9 @@ class _TerminalScreenState extends State<TerminalScreen> {
           username: widget.host.username,
           onVerifyHostKey: _verifyHostKey,
           identities: agentIdentities,
+          agentHandler: forwardAgent && SshAgentService.socketPath != null
+              ? SshAgentService()
+              : null,
           onPasswordRequest: () => password ?? '',
           onUserInfoRequest: (request) =>
               request.prompts.map((p) => password ?? '').toList(),
@@ -699,6 +720,20 @@ class _TerminalScreenState extends State<TerminalScreen> {
                   setState(() => _terminalTheme = value);
                   setSheetState(() {});
                   _saveTerminalTheme(value);
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Forward SSH agent', style: TextStyle(color: AppTheme.textPrimary)),
+                subtitle: const Text('The remote host can request signatures from your local agent or selected key. Enable only on trusted servers.', style: TextStyle(color: AppTheme.textSecondary, fontSize: 11)),
+                value: _forwardAgent,
+                onChanged: (value) async {
+                  setState(() => _forwardAgent = value);
+                  await SimpleStorageService.write(
+                    _agentForwardPreferenceKey,
+                    value.toString(),
+                  );
+                  setSheetState(() {});
                 },
               ),
               SwitchListTile(
