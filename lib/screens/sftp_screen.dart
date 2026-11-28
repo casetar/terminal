@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -245,7 +246,7 @@ class _SftpScreenState extends State<SftpScreen> {
     }
   }
 
-  Stream<List<int>> _uploadChunks(
+  Stream<Uint8List> _uploadChunks(
     File file, {
     required int baseBytes,
     required int totalBytes,
@@ -255,7 +256,7 @@ class _SftpScreenState extends State<SftpScreen> {
     var sent = 0;
     await for (final chunk in file.openRead()) {
       if (_cancelTransfer) break;
-      yield chunk;
+      yield Uint8List.fromList(chunk);
       sent += chunk.length;
       onBytesSent(sent);
       if (mounted && totalBytes > 0) {
