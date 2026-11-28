@@ -333,7 +333,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
   ) async {
     final fingerprintText = utf8.decode(fingerprint, allowMalformed: true);
     final preferenceKey =
-        'ssh_hostkey_\${host.host.toLowerCase()}_\${host.port}';
+        'ssh_hostkey_${host.host.toLowerCase()}_${host.port}';
     final knownFingerprint = await SimpleStorageService.read(preferenceKey);
     if (knownFingerprint == fingerprintText) return true;
     if (!mounted) return false;
@@ -349,8 +349,8 @@ class _TerminalScreenState extends State<TerminalScreen> {
           style: const TextStyle(color: AppTheme.textPrimary),
         ),
         content: SelectableText(
-          '\${host.host}:\${host.port}\n\$type\n\$fingerprintText\n\n'
-          '\${isChanged ? 'The saved fingerprint does not match. This can indicate a server reinstall or a man-in-the-middle attack.' : 'Verify this fingerprint with the server administrator before trusting it.'}',
+          '${host.host}:${host.port}\n$type\n$fingerprintText\n\n'
+          '${isChanged ? 'The saved fingerprint does not match. This can indicate a server reinstall or a man-in-the-middle attack.' : 'Verify this fingerprint with the server administrator before trusting it.'}',
           style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13),
         ),
         actions: [
@@ -375,7 +375,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     if (trimmed == '~') return Platform.environment['HOME'] ?? trimmed;
     if (trimmed.startsWith('~/')) {
       final home = Platform.environment['HOME'];
-      if (home != null && home.isNotEmpty) return '\$home/\${trimmed.substring(2)}';
+      if (home != null && home.isNotEmpty) return '$home/${trimmed.substring(2)}';
     }
     return trimmed;
   }
@@ -414,7 +414,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     }
     if (match == null) {
       throw StateError(
-        'ProxyJump "\$alias" is not in the host list. Import/add the jump host and configure its credentials first.',
+        'ProxyJump "$alias" is not in the host list. Import/add the jump host and configure its credentials first.',
       );
     }
     if (requestedUser == null && requestedPort == null) return match;
@@ -439,7 +439,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
     final nextVisited = {...visited};
     if (host.id != null) {
       if (!nextVisited.add(host.id!)) {
-        throw StateError('ProxyJump cycle detected at "\${host.label}".');
+        throw StateError('ProxyJump cycle detected at "${host.label}".');
       }
     }
     if (nextVisited.length > 4) {
@@ -486,14 +486,14 @@ class _TerminalScreenState extends State<TerminalScreen> {
       } else if (host.authType == 'key') {
         socket.destroy();
         throw StateError(
-          'IdentityFile "\$identityPath" is not accessible on this device. Import the private key in the Keys screen and select it for "\${host.label}".',
+          'IdentityFile "$identityPath" is not accessible on this device. Import the private key in the Keys screen and select it for "${host.label}".',
         );
       }
     }
     if (pem != null && pem.isNotEmpty) {
       keyPairs = SSHKeyPair.fromPem(pem, passphrase);
     }
-    final password = await KeyStorageService.getPassword('\${host.id}');
+    final password = await KeyStorageService.getPassword('${host.id}');
     return SSHClient(
       socket,
       username: host.username,
