@@ -439,10 +439,16 @@ class _TerminalScreenState extends State<TerminalScreen> {
             bootstrapOutput.write(utf8.decode(chunk, allowMalformed: true));
           }
         }
-        await Future.wait([
-          drain(bootstrapSession.stdout),
-          drain(bootstrapSession.stderr),
-        ]).timeout(const Duration(seconds: 20));
+        try {
+          await Future.wait([
+            drain(bootstrapSession.stdout),
+            drain(bootstrapSession.stderr),
+          ]).timeout(const Duration(seconds: 20));
+        } catch (_) {
+          bootstrapSession.close();
+          rethrow;
+        }
+        bootstrapSession.close();
         late final MoshServerConfig server;
         try {
           server = MoshServerConfig.parse(
