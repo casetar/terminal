@@ -357,13 +357,15 @@ class _TerminalScreenState extends State<TerminalScreen> {
         final pass =
             await KeyStorageService.getKeyPassphrase(widget.host.keyId!);
         client = SSHClient(
-          await SSHSocket.connect(widget.host.host, widget.host.port),
+          await SSHSocket.connect(widget.host.host, widget.host.port, timeout: const Duration(seconds: 15)),
           username: widget.host.username,
           onVerifyHostKey: _verifyHostKey,
           identities: [
             ...SSHKeyPair.fromPem(pem!, pass),
           ],
           keepAliveInterval: const Duration(seconds: 15),
+          handshakeTimeout: const Duration(seconds: 15),
+          authTimeout: const Duration(seconds: 20),
         );
       } else {
         final password =
