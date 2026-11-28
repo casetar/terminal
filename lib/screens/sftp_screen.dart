@@ -12,6 +12,7 @@ import '../services/database_service.dart';
 import '../services/key_storage_service.dart';
 import '../services/ssh_session_manager.dart';
 import '../services/simple_storage_service.dart';
+import '../services/ssh_agent_service.dart';
 import 'text_editor_screen.dart';
 
 class SftpScreen extends StatefulWidget {
@@ -89,14 +90,16 @@ class _SftpScreenState extends State<SftpScreen> {
             authTimeout: const Duration(seconds: 20),
             identities: [
               ...SSHKeyPair.fromPem(pem!, pass),
+              ...agentIdentities,
             ],
           );
         } else {
           final password = await KeyStorageService.getPassword('${widget.host.id}');
           _client = SSHClient(
-            await SSHSocket.connect(widget.host.host, widget.host.port),
+            await SSHSocket.connect(widget.host.host, widget.host.port, timeout: const Duration(seconds: 15)),
             username: widget.host.username,
             onVerifyHostKey: _verifyHostKey,
+            identities: agentIdentities,
             onPasswordRequest: () => password ?? '',
             handshakeTimeout: const Duration(seconds: 15),
             authTimeout: const Duration(seconds: 20),
