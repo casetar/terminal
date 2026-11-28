@@ -60,7 +60,7 @@ class SshAgentService {
               ..add(_encodeUint32(flags));
             final signed = await _request(path, payload.takeBytes());
             if (signed.isEmpty || signed[0] != _signResponse) {
-              throw const StateError('SSH agent refused to sign the challenge');
+              throw StateError('SSH agent refused to sign the challenge');
             }
             final signature = _readString(signed, 1);
             return SSHRawSignature(signature);
