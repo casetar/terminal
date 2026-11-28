@@ -327,6 +327,7 @@ class _TerminalScreenState extends State<TerminalScreen> {
             statusMsg: _statusMsg,
           ),
         );
+        if (mounted) setState(() {});
       }
 
       // Pipe terminal ↔ SSH
