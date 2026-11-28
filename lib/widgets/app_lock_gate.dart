@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../services/key_storage_service.dart';
+import '../services/ssh_session_manager.dart';
 import '../theme/app_theme.dart';
 
 /// App-wide privacy gate. It wraps the Navigator so terminal, SFTP and key
@@ -64,6 +67,16 @@ class _AppLockGateState extends State<AppLockGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      // Re-home active Mosh UDP sessions after Wi-Fi/cellular hand-offs or
+      // when the OS suspends the app in the background.
+      for (final session in SshSessionManager.activeSessions) {
+        final mosh = session.moshSession;
+        if (mosh != null) {
+          unawaited(mosh.rehome().catchError((_) {}));
+        }
+      }
+    }
     if (!AppLockGate.isEnabled) return;
     if (state == AppLifecycleState.paused) {
       if (mounted) setState(() => _locked = true);
