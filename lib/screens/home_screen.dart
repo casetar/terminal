@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/database_service.dart';
 import '../services/localization_service.dart';
@@ -56,13 +57,32 @@ class _HomeScreenState extends State<HomeScreen> {
           'hosts': payload,
         }),
       ));
-      await FilePicker.platform.saveFile(
-        dialogTitle: 'Export SSH hosts',
-        fileName: 'ssh-hosts.json',
-        bytes: bytes,
-        type: FileType.custom,
-        allowedExtensions: ['json'],
-      );
+      try {
+        final savedPath = await FilePicker.platform.saveFile(
+          dialogTitle: 'Export SSH hosts',
+          fileName: 'ssh-hosts.json',
+          bytes: bytes,
+          type: FileType.custom,
+          allowedExtensions: ['json'],
+        );
+        if (savedPath == null) return;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Host profiles exported to $savedPath')),
+          );
+        }
+      } catch (pickerError) {
+        // Some desktop file-picker backends cannot write supplied bytes.
+        // Keep export available by writing a copy to the app documents folder.
+        final directory = await getApplicationDocumentsDirectory();
+        final fallback = File('${directory.path}/ssh-hosts.json');
+        await fallback.writeAsBytes(bytes, flush: true);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('File picker unavailable ($pickerError). Export saved to ${fallback.path}')),
+          );
+        }
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
