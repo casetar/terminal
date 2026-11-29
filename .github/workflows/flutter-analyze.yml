@@ -3,6 +3,7 @@ name: Flutter analyze
 on:
   push:
     branches:
+      - master
       - feat/terminal-ui-refresh
   pull_request:
     branches:

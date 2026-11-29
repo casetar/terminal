@@ -1,7 +1,7 @@
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:math';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart';
 import 'simple_storage_service.dart';
 
 class KeyStorageService {
@@ -9,20 +9,28 @@ class KeyStorageService {
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
-  static bool get _useSimple =>
+  static bool get _isDesktop =>
       !kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows);
 
-  static Future<String?> _read(String key) => _useSimple
-      ? SimpleStorageService.read(key)
-      : _storage.read(key: key);
+  // Migrate existing desktop credentials from legacy plaintext storage.
+  // Never fall back to plaintext if secure storage is unavailable.
+  static Future<String?> _read(String key) async {
+    final stored = await _storage.read(key: key);
+    if (stored != null || !_isDesktop) return stored;
+    final legacy = await SimpleStorageService.read(key);
+    if (legacy == null) return null;
+    await _storage.write(key: key, value: legacy);
+    await SimpleStorageService.delete(key);
+    return legacy;
+  }
 
-  static Future<void> _write(String key, String value) => _useSimple
-      ? SimpleStorageService.write(key, value)
-      : _storage.write(key: key, value: value);
+  static Future<void> _write(String key, String value) =>
+      _storage.write(key: key, value: value);
 
-  static Future<void> _delete(String key) => _useSimple
-      ? SimpleStorageService.delete(key)
-      : _storage.delete(key: key);
+  static Future<void> _delete(String key) async {
+    await _storage.delete(key: key);
+    if (_isDesktop) await SimpleStorageService.delete(key);
+  }
 
 
   static String _generateId() {

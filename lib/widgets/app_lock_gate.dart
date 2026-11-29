@@ -128,7 +128,7 @@ class _AppLockGateState extends State<AppLockGate>
     return Stack(
       fit: StackFit.expand,
       children: [
-        widget.child,
+        ExcludeSemantics(child: AbsorbPointer(child: widget.child)),
         Positioned.fill(
           child: ColoredBox(
             color: AppTheme.bg,
