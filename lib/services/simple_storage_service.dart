@@ -32,8 +32,10 @@ class SimpleStorageService {
   static Future<void> _save() async {
     try {
       final file = await _getFile();
-      await file.writeAsString(json.encode(_cache));
-    } catch (_) {}
+      await file.writeAsString(json.encode(_cache), flush: true);
+    } catch (_) {
+      rethrow;
+    }
   }
 
   static Future<String?> read(String key) async {
