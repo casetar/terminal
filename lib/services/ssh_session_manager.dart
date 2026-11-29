@@ -35,6 +35,9 @@ class SshSessionManager {
   static SshSession? getSession(int hostId) => _sessions[hostId];
 
   static void addSession(int hostId, SshSession session) {
+    final previous = _sessions[hostId];
+    if (identical(previous, session)) return;
+    if (previous != null) removeSession(hostId);
     _sessions[hostId] = session;
   }
 
@@ -56,12 +59,10 @@ class SshSessionManager {
     }
   }
 
-  static void removeSessionOnly(int hostId) {
-    final session = _sessions.remove(hostId);
-    if (session == null) return;
-    for (final jumpClient in session.jumpClients.reversed) {
-      try { jumpClient.close(); } catch (_) {}
-    }
+  /// Detach a session without closing any of its active transports.
+  /// The caller assumes responsibility for closing the detached session.
+  static SshSession? removeSessionOnly(int hostId) {
+    return _sessions.remove(hostId);
   }
 
   static List<SshSession> get activeSessions => _sessions.values.toList();
