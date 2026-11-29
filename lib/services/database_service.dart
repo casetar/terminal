@@ -50,12 +50,13 @@ class SshHost {
 }
 
 class DatabaseService {
-  static Database? _db;
+  static Future<Database>? _opening;
 
-  static Future<Database> get database async {
-    if (_db != null) return _db!;
-    _db = await _init();
-    return _db!;
+  static Future<Database> get database {
+    return _opening ??= _init().catchError((Object error, StackTrace stack) {
+      _opening = null;
+      Error.throwWithStackTrace(error, stack);
+    });
   }
 
   static Future<Database> _init() async {
