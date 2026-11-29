@@ -59,10 +59,9 @@ class SshSessionManager {
     }
   }
 
-  /// Detach a session without closing any of its active transports.
-  /// The caller assumes responsibility for closing the detached session.
-  static SshSession? removeSessionOnly(int hostId) {
-    return _sessions.remove(hostId);
+  /// Remove a completed session and release all associated transports.
+  static void removeSessionOnly(int hostId) {
+    removeSession(hostId);
   }
 
   static List<SshSession> get activeSessions => _sessions.values.toList();
