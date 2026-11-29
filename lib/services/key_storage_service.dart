@@ -1,28 +1,17 @@
-import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:math';
-import 'simple_storage_service.dart';
 
 class KeyStorageService {
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
-  static bool get _useSimple =>
-      !kIsWeb && (Platform.isMacOS || Platform.isLinux || Platform.isWindows);
+  static Future<String?> _read(String key) => _storage.read(key: key);
 
-  static Future<String?> _read(String key) => _useSimple
-      ? SimpleStorageService.read(key)
-      : _storage.read(key: key);
+  static Future<void> _write(String key, String value) =>
+      _storage.write(key: key, value: value);
 
-  static Future<void> _write(String key, String value) => _useSimple
-      ? SimpleStorageService.write(key, value)
-      : _storage.write(key: key, value: value);
-
-  static Future<void> _delete(String key) => _useSimple
-      ? SimpleStorageService.delete(key)
-      : _storage.delete(key: key);
+  static Future<void> _delete(String key) => _storage.delete(key: key);
 
 
   static String _generateId() {
