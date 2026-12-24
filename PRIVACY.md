@@ -1,93 +1,93 @@
 # Privacy Policy — Savun Terminal
 
-Savun Terminal (проект `terminal`, Android package `ru.savun.firewall_terminal`) — локальный SSH-клиент для работы с удалёнными серверами, терминалом и SFTP.
+Savun Terminal (project `terminal`, Android package `ru.savun.firewall_terminal`) is a local SSH client for working with remote servers, a terminal, and SFTP.
 
-Этот документ объединяет политику конфиденциальности, уведомление об обработке данных и права субъекта персональных данных.
+This document combines the Privacy Policy, Privacy Notice, and Data Subject Rights.
 
-## 1. Какие данные обрабатываются
+## 1. Data We Process
 
-Приложение обрабатывает только данные, необходимые для его функций:
+The app processes only the data needed for its features:
 
-- профили SSH-серверов: название, адрес, порт, пользователь, тип аутентификации и параметры ProxyJump;
-- пароли, приватные SSH-ключи и их passphrase, если пользователь сохраняет их в приложении;
-- fingerprint host key для проверки сервера при повторных подключениях;
-- файлы, которые пользователь выбирает для импорта, загрузки на сервер или скачивания через SFTP;
-- голосовые команды, если пользователь включает голосовой ввод.
+- SSH server profiles: name, address, port, username, authentication type, and ProxyJump settings;
+- passwords, private SSH keys, and their passphrases, if the user saves them in the app;
+- host key fingerprints for verifying the server on subsequent connections;
+- files selected by the user for import, upload to a server, or download through SFTP;
+- voice commands, if the user enables voice input.
 
-Приложение не требует регистрации учётной записи и не содержит собственной аналитики или рекламных SDK.
+The app does not require an account and does not include its own analytics or advertising SDKs.
 
-## 2. Цели обработки и место хранения
+## 2. Purposes and Storage
 
-| Категория данных | Цель | Где хранится |
+| Data category | Purpose | Where it is stored |
 |---|---|---|
-| Профили SSH-серверов | Подключение к выбранным серверам | Локальная SQLite база `vpngate.db` |
-| Пароли и SSH-ключи | Аутентификация на удалённом сервере | Secure storage на Android/iOS; `app_storage.json` на macOS и в desktop fallback |
-| Fingerprint host key | Проверка идентичности сервера | Локальные настройки |
-| Выбранные пользователем файлы | SFTP upload/download и открытие файлов | Устройство и удалённый сервер, выбранный пользователем |
-| Голосовые команды | Ввод текста команды | Обработка системным распознавателем речи; приложение не сохраняет аудиозапись |
+| SSH server profiles | Connecting to selected servers | Local SQLite database `vpngate.db` |
+| Passwords and SSH keys | Authentication on the remote server | Secure storage on Android/iOS; `app_storage.json` on macOS and in the desktop fallback |
+| Host key fingerprints | Verifying server identity | Local settings |
+| Files selected by the user | SFTP upload/download and file opening | The device and the remote server selected by the user |
+| Voice commands | Entering a command as text | Processed by the system speech recognizer; the app does not save audio recordings |
 
-На Android и iOS пароли, ключи и passphrase используют platform secure storage через `flutter_secure_storage`.
+On Android and iOS, passwords, keys, and passphrases use platform secure storage through `flutter_secure_storage`.
 
-На macOS и в desktop fallback секреты хранятся в обычном JSON-файле `app_storage.json` в Application Support. Этот файл не зашифрован приложением; пользователь должен защищать доступ к нему.
+On macOS and in the desktop fallback, secrets are stored in the plain JSON file `app_storage.json` in Application Support. The app does not encrypt this file; the user must protect access to it.
 
-## 3. Как данные передаются
+## 3. How Data Is Transferred
 
-Данные передаются только в сценариях, выбранных пользователем:
+Data is transferred only in scenarios selected by the user:
 
-- SSH-соединение устанавливается с сервером, адрес которого указал пользователь;
-- SFTP загружает или скачивает только файлы, выбранные пользователем;
-- голосовая команда обрабатывается системным распознавателем речи;
-- открытые HTTP/HTTPS-ссылки передаются в выбранный пользователем браузер;
-- скачанные файлы открываются через внешнее приложение, выбранное пользователем.
+- an SSH connection is established with the server address specified by the user;
+- SFTP uploads or downloads only files selected by the user;
+- a voice command is processed by the system speech recognizer;
+- opened HTTP/HTTPS links are passed to the browser selected by the user;
+- downloaded files are opened through the external application selected by the user.
 
-Приложение не продаёт персональные данные и не передаёт их собственному аналитическому сервису.
+The app does not sell personal data or transfer it to its own analytics service.
 
-## 4. Разрешения устройства
+## 4. Device Permissions
 
-| Разрешение | Назначение |
+| Permission | Purpose |
 |---|---|
-| `INTERNET` | SSH, SFTP, Mosh и SSH-туннели |
-| `RECORD_AUDIO` | Голосовой ввод SSH-команд; микрофон используется только после явного действия пользователя |
-| `READ_EXTERNAL_STORAGE` | Выбор пользователем файлов и импорт ключей на версиях Android, где используется это разрешение |
-| `READ_MEDIA_DOCUMENT` | Доступ к документам на новых версиях Android |
-| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` | Открытие скачанных файлов выбранных типов через `open_filex`; приложение не предоставляет просмотр галереи как отдельную функцию |
-| `USE_BIOMETRIC` | Необязательная блокировка приложения |
-| `WAKE_LOCK`, `FOREGROUND_SERVICE` | Поддержка фоновой SSH-сессии на Android |
+| `INTERNET` | SSH, SFTP, Mosh, and SSH tunnels |
+| `RECORD_AUDIO` | Voice input for SSH commands; the microphone is used only after explicit user action |
+| `READ_EXTERNAL_STORAGE` | User-selected files and key import on Android versions where this permission applies |
+| `READ_MEDIA_DOCUMENT` | Access to documents on newer Android versions |
+| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` | Opening downloaded files of selected types through `open_filex`; the app does not provide gallery browsing as a separate feature |
+| `USE_BIOMETRIC` | Optional app lock |
+| `WAKE_LOCK`, `FOREGROUND_SERVICE` | Support for background SSH sessions on Android |
 
-Разрешения на микрофон и файлы запрашиваются только при использовании соответствующих функций.
+Microphone and file permissions are requested only when the corresponding features are used.
 
-## 5. Права субъекта персональных данных
+## 5. Data Subject Rights
 
-Пользователь может реализовать права, предусмотренные применимым законодательством о персональных данных:
+Under applicable personal data laws, the user may exercise the following rights:
 
-- получить информацию об обрабатываемых данных;
-- потребовать исправления неточных данных;
-- потребовать удаления данных;
-- отозвать согласие на обработку, если обработка основана на согласии;
-- обратиться с жалобой в уполномоченный орган по защите персональных данных.
+- obtain information about processed data;
+- request correction of inaccurate data;
+- request deletion of data;
+- withdraw consent if processing is based on consent;
+- file a complaint with the authorized personal data protection authority.
 
-### Как реализовать права в приложении
+### How to Exercise Your Rights in the App
 
-- Удалить профиль сервера можно на главном экране через меню карточки.
-- Удалить SSH-ключ можно в разделе **SSH Keys**.
-- Для полного удаления локальных данных используйте очистку данных приложения в настройках устройства или удалите приложение.
-- На macOS и в desktop fallback локальные настройки и секреты находятся в `app_storage.json` в Application Support; файл можно удалить вручную после проверки отсутствия нужных резервных копий.
+- A server profile can be deleted from the main screen using the card menu.
+- An SSH key can be deleted in the **SSH Keys** section.
+- To delete all local data, clear app data in the device settings or uninstall the app.
+- On macOS and in the desktop fallback, local settings and secrets are stored in `app_storage.json` in Application Support. The file can be deleted manually after confirming that no required backups exist.
 
-## 6. Обращения разработчику
+## 6. Contacting the Developer
 
-Для запросов, связанных с персональными данными, используйте контакты разработчика на странице приложения в RuStore.
+For requests related to personal data, use the developer contacts listed on the app's RuStore page.
 
-В обращении укажите:
+Include the following in your request:
 
-- версию приложения;
-- модель устройства и версию ОС;
-- описание запроса;
-- способ связи с вами.
+- app version;
+- device model and OS version;
+- description of the request;
+- your preferred contact method.
 
-Не включайте в обращение пароли, приватные ключи, passphrase и содержимое SSH-сессий.
+Do not include passwords, private keys, passphrases, or SSH session contents in your request.
 
-Ответ будет предоставлен в сроки, предусмотренные применимым законодательством.
+A response will be provided within the timeframes required by applicable law.
 
-## 7. Изменения документа
+## 7. Changes to This Document
 
-Новая версия документа будет публиковаться в этом репозитории. Существенные изменения будут отражены в версии документа.
+New versions of this document will be published in this repository. Material changes will be reflected in the document version.
